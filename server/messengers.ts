@@ -157,7 +157,13 @@ export function waitMessage(session: SessionInfo, wait: PermissionPrompt, choice
   }
   const buttons: Button[] = [{ text: words.allow, callback_data: `p:${choice}:allow` }, { text: words.deny, callback_data: `p:${choice}:deny` }];
   if (wait.canAlways) buttons.push({ text: words.always, callback_data: `p:${choice}:always` });
-  return { text: telegram.fit(words.permission(who, wait.tool === SWITCH_BROWSER_TOOL ? words.switchBrowser : wait.tool === KEEP_SIGNED_IN_TOOL ? words.keepSignedIn : wait.tool ?? '', [wait.detail, wait.cause].filter(Boolean).join('\n\n'))), buttons: [buttons] };
+  const tool = wait.tool ?? '';
+  const named: Record<string, string> = { [SWITCH_BROWSER_TOOL]: words.switchBrowser, [KEEP_SIGNED_IN_TOOL]: words.keepSignedIn };
+  const whole = words.permission(who, named[tool] ?? tool, [wait.detail, wait.cause].filter(Boolean).join('\n\n'));
+  if (whole.length <= telegram.MAX_TEXT) return { text: whole, buttons: [buttons] };
+  // no approval of what the message does not all show (a long command, a list of operations): only the refusal stays
+  const note = `\n\n${words.tooLongToAllow}`;
+  return { text: telegram.fit(whole, telegram.MAX_TEXT - note.length) + note, buttons: [buttons.filter((button) => button.callback_data.endsWith(':deny'))] };
 }
 
 export class Messengers {
@@ -727,7 +733,7 @@ export class Messengers {
     this.keyWaits.delete(key);
     for (const [id, choice] of this.choices) if (`${choice.botId}|${choice.sessionId}|${choice.requestId}` === key) this.choices.delete(id);
     if (!sent) return;
-    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(`${sent.text}\n\n${outcome}`) })
+    await this.api.call(bot.token, 'editMessageText', { chat_id: sent.chatId, message_id: sent.messageId, ...telegram.formatted(`${telegram.fit(sent.text, telegram.MAX_TEXT - outcome.length - 2)}\n\n${outcome}`) })
       .catch((error: unknown) => this.deps.log('messengers: cannot update a request', error));
   }
 

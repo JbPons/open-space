@@ -533,6 +533,7 @@ export const en: ServerDictionary = {
     allow: 'Allow',
     send: 'Send',
     orReply: 'Or reply to this message to write your own answer.',
+    tooLongToAllow: 'Too long to be shown in full here, so it can only be allowed in Atrium. You can still deny it.',
     pickOne: 'Pick at least one option.',
     test: 'Atrium test: it works, you will get everything here.',
     deny: 'Deny',

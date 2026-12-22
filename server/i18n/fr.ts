@@ -562,6 +562,7 @@ export const fr = {
     allow: 'Autoriser',
     send: 'Envoyer',
     orReply: 'Ou réponds à ce message pour écrire ta propre réponse.',
+    tooLongToAllow: 'Trop long pour être montré en entier ici : l’autorisation se donne dans Atrium. Tu peux encore refuser.',
     pickOne: 'Choisis au moins une option.',
     test: 'Test d’Atrium: ça marche, tu recevras tout ici.',
     deny: 'Refuser',
