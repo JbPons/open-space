@@ -29,6 +29,14 @@ const OPERATION_PREFIX = `mcp__${MCP_SERVER_NAME}__`;
 /** The open-space tools that run another of its operations by name (server/mcp.ts): what runs is in their input, not in their name. */
 const isRunner = (tool: string) => tool === `${OPERATION_PREFIX}${RUN_OPERATION}` || tool === `${OPERATION_PREFIX}${READ_OPERATION}`;
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The list a runner tool was given, when the server runs it as one (server/mcp.ts): alone, without name nor arguments. */
+const operationList = ({ operations, name, arguments: given }: Record<string, unknown>): unknown[] | null =>
+  Array.isArray(operations) && operations.length && name === undefined && given === undefined ? operations : null;
+/** The name of an operation of a list on one line, so that it cannot imitate another entry; '' when it has none. */
+const operationName = (entry: unknown) => (isRecord(entry) && typeof entry.name === 'string' ? cut(entry.name, 80) : '');
+
 /** The detail of a tool call shown in the thread. Never throws on odd input. `within`: the word for "in" (a Grep path). */
 export function actDetail(tool: string, input: Record<string, unknown> | undefined, within = 'dans'): string {
   const i = input ?? {};
@@ -43,7 +51,10 @@ export function actDetail(tool: string, input: Record<string, unknown> | undefin
     case 'Bash': return String(i.command ?? '');
     case 'Skill': return String(i.args ?? '');
   }
-  if (isRunner(tool) && typeof i.name === 'string' && i.name.trim()) return cut(i.name.replace(/[_-]+/g, ' '), 80);
+  if (isRunner(tool)) {
+    const names = operationList(i)?.map(operationName).filter(Boolean).join(', ') || (typeof i.name === 'string' ? i.name : '');
+    if (names.trim()) return cut(names.replace(/[_-]+/g, ' '), 80);
+  }
   if (tool === `${OPERATION_PREFIX}${FIND_OPERATIONS}`) {
     const wanted = Array.isArray(i.names) ? i.names.filter((each): each is string => typeof each === 'string').join(', ') : '';
     return cut(wanted || i.query, 80) || mcpAction(tool);
@@ -68,7 +79,22 @@ export function readableCommand(cmd: unknown, folder: string): string {
 }
 
 const DETAIL_MAX = 1500;
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const clip = (detail: string) => (detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX - 1)}…` : detail);
+/** An operation's name, then its arguments on the lines below, when it has any. */
+const operationDetail = (name: string, given: unknown, folder: string) =>
+  name + (given === undefined || (isRecord(given) && !Object.keys(given).length) ? '' : `\n${relToFolder(JSON.stringify(given, null, 2), folder)}`);
+
+/**
+ * A list of operations: their names first, then each with its arguments, each cut on its own: a cut of the whole would
+ * hide the last ones from the person who approves them. An entry without a name is shown as its JSON.
+ */
+function listDetail(list: readonly unknown[], folder: string): string {
+  const blocks = list.map((entry, at) => {
+    const name = operationName(entry);
+    return clip(`${at + 1}. ${name ? operationDetail(name, (entry as Record<string, unknown>).arguments, folder) : relToFolder(JSON.stringify(entry), folder)}`);
+  });
+  return [`${list.length}: ${list.map((entry) => operationName(entry) || '?').join(', ')}`, ...blocks].join('\n\n');
+}
 
 /** What a permission request is about, in full: the command, the path, the URL, or the tool input. */
 export function permissionDetail(tool: string, input: Record<string, unknown> | undefined, folder: string): string {
@@ -80,12 +106,12 @@ export function permissionDetail(tool: string, input: Record<string, unknown> | 
   if (tool === KEEP_SIGNED_IN_TOOL) return `${String(i.site ?? '')}${typeof i.reason === 'string' && i.reason.trim() ? ` · ${cut(i.reason.trim(), DETAIL_MAX)}` : ''}`;
   // the operation first, then its arguments alone: what the user approves is what runs, not a wrapper around it
   if (isRunner(tool)) {
-    const { name, arguments: given } = i;
-    const shown = (typeof name === 'string' ? name : '') + (given === undefined || (isRecord(given) && !Object.keys(given).length) ? '' : `\n${relToFolder(JSON.stringify(given, null, 2), folder)}`);
-    return shown.length > DETAIL_MAX ? `${shown.slice(0, DETAIL_MAX - 1)}…` : shown;
+    if (i.operations === undefined) return clip(operationDetail(typeof i.name === 'string' ? i.name : '', i.arguments, folder));
+    const list = operationList(i);
+    if (list) return listDetail(list, folder);
   }
-  const detail = relToFolder(JSON.stringify(i, null, 2), folder);
-  return detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX - 1)}…` : detail;
+  // a runner given a shape the server refuses is shown as it is, like any other tool
+  return clip(relToFolder(JSON.stringify(i, null, 2), folder));
 }
 
 /**
