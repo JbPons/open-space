@@ -1,0 +1,30 @@
+name: calibrate
+on:
+  push:
+    branches: [tmp/speed-calibration]
+permissions:
+  contents: read
+jobs:
+  same:
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # the commit against itself; a "slower" verdict (1) is a figure to keep, not a failure here
+      - run: npm run speed -- --base HEAD --summary "$GITHUB_STEP_SUMMARY" --json "$RUNNER_TEMP/speed.json" || [ $? = 1 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speed-${{ matrix.run }}
+          path: ${{ runner.temp }}/speed.json
