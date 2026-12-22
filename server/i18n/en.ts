@@ -451,6 +451,8 @@ export const en: ServerDictionary = {
       unknownTool: (name: string) => `Unknown tool: ${name}`,
       notReadOnly: (name: string) => `${name} changes something: run it with run_operation.`,
       askedOperation: (name: string) => `${name} is a tool of its own that you call directly, not through run_operation or read_operation.`,
+      operationsShape: 'Give either name (and arguments) or operations: a list of {name, arguments} entries, each with a name.',
+      operationsCount: (max: number) => `operations takes 1 to ${max} entries: nothing was run.`,
       noSession: (id: string) => `No session ${id}.`,
       notYourSession: 'A session only puts to sleep those it started itself with create_session.',
       noText: 'The message is empty.',

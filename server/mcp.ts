@@ -31,6 +31,7 @@ import { MAX_PENDING } from '../shared/pending.ts';
 import { isSavedTag, MAX_SAVED_TAGS, MAX_TAG, MAX_TAGS, withoutTag, withTags } from '../shared/tags.ts';
 import { homeRelativePath, MAX_RULES, NO_RULES, parseRule, RULE_PR_STATES, RULE_PR_TARGETS, RULE_RUN_STATES, seenRepos, STATUS_TAGS, statusRows, type RuleAction, type TagRules } from '../shared/tag-rules.ts';
 import { FOLLOW_MODES, MESSENGER_MODELS, type FollowMode } from '../shared/messengers.ts';
+import { cut } from '../shared/activity.ts';
 import { asArray, asBoolean, asJson, asString, isJson, type Json } from './json.ts';
 import { restRefusal, spawnedPolicy } from './spawned.ts';
 import type { WorkerCli, WorkerInfo } from '../shared/protocol.ts';
@@ -713,12 +714,21 @@ export const toolsFor = (caller: Caller, workers: readonly WorkerCli[] = [], onA
 
 const OPERATION_PREFIX = `mcp__${MCP_SERVER_NAME}__`;
 const MAX_FOUND = 10;
+/** How many operations one run_operation or read_operation call takes: few enough for its permission prompt to be read. */
+const MAX_OPERATIONS = 10;
 
 /** The operations a session is given and reaches through run_operation: all it has, but the tools Claude Code always asks about. */
 const operationsFor = (caller: Caller, workers: readonly WorkerCli[], onAgent: boolean) => toolsFor(caller, workers, onAgent).filter((each) => !ALWAYS_ASKED.has(each.name));
 
 const operationRef = { type: 'string', description: 'The name of the operation, as find_operations gives it' };
 const operationArguments = { type: 'object', description: 'The operation\'s arguments, as its inputSchema says (find_operations)', additionalProperties: true };
+const operationProperties = { name: operationRef, arguments: operationArguments };
+// the entries have no descriptions: name and arguments are said above, and every session pays for this list
+const operationEntry = { type: 'object', properties: { name: { type: 'string' }, arguments: { type: 'object', additionalProperties: true } }, required: ['name'] };
+const operationList = { type: 'array', minItems: 1, maxItems: MAX_OPERATIONS, description: 'Several operations, run in order, in place of name and arguments', items: operationEntry };
+/** One operation or a list: the server checks which, the model API refuses a oneOf there. */
+const runnerSchema = { type: 'object', properties: { ...operationProperties, operations: operationList } };
+const SEVERAL = 'Give `operations` to run several in one call, in order, with one result each; when one needs the result of another, make a second call.';
 
 /**
  * What a session lists as tools in place of the whole catalogue: the operations it has a tool of its own for (the ones it
@@ -738,8 +748,8 @@ export function listedFor(caller: Caller, workers: readonly WorkerCli[] = [], on
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Words to look for in the names and descriptions' }, names: { type: 'array', items: { type: 'string' }, description: 'The names of the operations to give the schema of' } } },
     annotations: read,
   };
-  const reading = { name: READ_OPERATION, description: 'Runs a read-only Atrium operation (list_triggers, list_mods...) by name. Refuses one that changes something: use run_operation.', inputSchema: { type: 'object', properties: { name: operationRef, arguments: operationArguments }, required: ['name'] }, annotations: read };
-  const running = { name: RUN_OPERATION, description: 'Runs an Atrium operation by name, with its arguments (find_operations gives both): the same as calling its own tool, for the operations that are not listed as tools.', inputSchema: { type: 'object', properties: { name: operationRef, arguments: operationArguments }, required: ['name'] }, annotations: write };
+  const reading = { name: READ_OPERATION, description: `Runs a read-only Atrium operation (list_triggers, list_mods...) by name. Refuses one that changes something: use run_operation. ${SEVERAL}`, inputSchema: runnerSchema, annotations: read };
+  const running = { name: RUN_OPERATION, description: `Runs an Atrium operation by name, with its arguments (find_operations gives both): the same as calling its own tool, for the operations that are not listed as tools. ${SEVERAL}`, inputSchema: runnerSchema, annotations: write };
   return [...everything.filter((each) => whole || named.has(each.name)), find, reading, running];
 }
 
@@ -766,14 +776,45 @@ async function callOperationTool(api: OpenSpaceApi, caller: Caller, name: string
     const picked = asked.length ? operations.filter((each) => asked.includes(each.name)) : ranked.slice(0, MAX_FOUND);
     return text(picked.map(({ name: found, description, inputSchema, annotations }) => ({ name: found, description, inputSchema, readOnly: annotations.readOnlyHint === true })));
   }
-  const operation = asString(args.name);
-  // the operation tools do not run each other, and the two Claude Code always asks about stay behind that ask rule
-  if (OPERATION_TOOLS.includes(operation)) return failure(st.triggers.mcp.unknownTool(operation));
-  if (ALWAYS_ASKED.has(operation)) return failure(st.triggers.mcp.askedOperation(operation));
-  const found = operations.find((each) => each.name === operation);
-  if (!found) return failure(st.triggers.mcp.unknownTool(operation));
-  if (name === READ_OPERATION && found.annotations.readOnlyHint !== true) return failure(st.triggers.mcp.notReadOnly(operation));
-  return callTool(api, caller, operation, asJson(args.arguments));
+  // one operation, alone or in a list: every check is here, so that a list skips none
+  const run = async (operation: string, given: unknown): Promise<Json> => {
+    // the operation tools do not run each other, and the two Claude Code always asks about stay behind that ask rule
+    if (OPERATION_TOOLS.includes(operation)) return failure(st.triggers.mcp.unknownTool(operation));
+    if (ALWAYS_ASKED.has(operation)) return failure(st.triggers.mcp.askedOperation(operation));
+    const found = operations.find((each) => each.name === operation);
+    if (!found) return failure(st.triggers.mcp.unknownTool(operation));
+    if (name === READ_OPERATION && found.annotations.readOnlyHint !== true) return failure(st.triggers.mcp.notReadOnly(operation));
+    return callTool(api, caller, operation, asJson(given));
+  };
+  const { operations: list } = args;
+  if (list === undefined) return run(asString(args.name), args.arguments);
+  if (!Array.isArray(list) || args.name !== undefined || args.arguments !== undefined) return failure(st.triggers.mcp.operationsShape);
+  if (!list.length || list.length > MAX_OPERATIONS) return failure(st.triggers.mcp.operationsCount(MAX_OPERATIONS));
+  return runList(list, run);
+}
+
+/**
+ * The operations of a list, one after the other (sections, triggers and tags are read then saved: never at once), answered
+ * in one text: `1. <name>: ok` or `error`, then what it answered. One that fails does not stop the others.
+ */
+async function runList(list: readonly unknown[], run: (operation: string, given: unknown) => Promise<Json>): Promise<Json> {
+  const answers: string[] = [];
+  let failed = 0;
+  for (const [at, entry] of list.entries()) {
+    const { name, arguments: given } = asJson(entry);
+    const operation = asString(name);
+    let reply: Json;
+    try {
+      reply = operation ? await run(operation, given) : failure(st.triggers.mcp.operationsShape);
+    } catch (problem) {
+      reply = thrown(problem);
+    }
+    if (reply.isError) failed += 1;
+    const words = asArray(reply.content).map((part) => asString(asJson(part).text)).join('\n');
+    answers.push(`${at + 1}. ${cut(operation, 80) || '?'}: ${reply.isError ? 'error' : 'ok'}\n${words}`);
+  }
+  const answered = text(answers.join('\n\n'));
+  return failed === list.length ? { ...answered, isError: true } : answered;
 }
 
 /** A wait as the external program sees it; a request for keys only says so, it is answered from the page. */
@@ -792,6 +833,7 @@ async function saveRules(api: OpenSpaceApi, rules: TagRules, actions: readonly R
 
 const text = (value: unknown) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ ...text(message), isError: true });
+const thrown = (problem: unknown) => failure(problem instanceof Error ? problem.message : String(problem));
 
 /**
  * Whether a run may start this trigger: its own trigger lists it in mayStart (the user's choice), and it is not in plan
@@ -1463,7 +1505,7 @@ const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0',
 const INSTRUCTIONS = 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.';
 
 /** What a session is told first: its tool list is short, the other operations are reached by name. */
-const SESSION_INSTRUCTIONS = 'The tools listed are the ones you use often. The other operations (notify, delegate, send_file, create_session, create_trigger, list_mods...) are not tools of their own: find_operations searches them and gives their schema, read_operation runs a read-only one, run_operation runs any other, by name with its arguments. ';
+const SESSION_INSTRUCTIONS = 'The tools listed are the ones you use often. The other operations (notify, delegate, send_file, create_session, create_trigger, list_mods...) are not tools of their own: find_operations searches them and gives their schema, read_operation runs a read-only one, run_operation runs any other, by name with its arguments. Both take several at once: `operations: [{name, arguments}, ...]`. ';
 
 /** One JSON-RPC message; null for a notification (nothing to answer). */
 async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Json | null> {
@@ -1486,7 +1528,7 @@ async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, versi
       try {
         return result(message.id, await callTool(api, caller, asString(params.name), asJson(params.arguments)));
       } catch (problem) {
-        return result(message.id, failure(problem instanceof Error ? problem.message : String(problem)));
+        return result(message.id, thrown(problem));
       }
     }
     default: return error(message.id, -32601, `Method not found: ${message.method}`);
