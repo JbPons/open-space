@@ -39,12 +39,29 @@ A session does not list the whole catalogue below as tools: that would cost abou
 | Tool | What it does |
 |---|---|
 | `find_operations` | Searches the operations by words of their name or description, or gives the ones named in `names`: description and input schema. It lists the 10 best matches at most for a search. No permission prompt. |
-| `read_operation` | Runs a read-only operation by `name`, with its `arguments` (`list_triggers`, `list_mods`...). It refuses one that changes something. |
-| `run_operation` | Runs any other operation by `name`, with its `arguments`. It does the same as calling the operation's own tool. |
+| `read_operation` | Runs a read-only operation by `name`, with its `arguments` (`list_triggers`, `list_mods`...). It refuses one that changes something. Takes a list too. |
+| `run_operation` | Runs any other operation by `name`, with its `arguments`. It does the same as calling the operation's own tool. Takes a list too. |
 
 So a session that wants `create_trigger` calls `find_operations` with `{"query": "create trigger"}`, reads the schema it gets back, then calls `run_operation` with `{"name": "create_trigger", "arguments": {...}}`. The server tells the session this in its instructions.
 
-Permissions stay where they were. `read_operation` and `run_operation` ask like any tool, and the prompt shows the operation and its arguments, not the wrapper. `switch_browser` and `keep_signed_in` are never run through them: they are refused there and called directly, so Claude Code still asks you each time. Neither tool can run another one of the three.
+### Several operations in one call
+
+`read_operation` and `run_operation` also take `operations`, a list of 1 to 10 `{name, arguments}`, in place of `name` and `arguments`:
+
+```json
+{
+  "operations": [
+    { "name": "create_trigger", "arguments": { "name": "Nightly", "prompt": "Check the build.", "kind": "webhook" } },
+    { "name": "list_mods" }
+  ]
+}
+```
+
+They run one after the other, in that order, and the answer is one text with a result each, headed `1. create_trigger: ok` or `2. list_mods: error`. One that fails or is refused does not stop the others, so when an operation needs the result of another, make a second call. The call counts as an error only when every operation failed. A list that is empty, has more than 10 entries or comes with `name` or `arguments` runs nothing.
+
+Each operation of a list passes the same checks as alone: a list opens nothing more.
+
+Permissions stay where they were. `read_operation` and `run_operation` ask like any tool, and the prompt shows the operation and its arguments, not the wrapper. For a list, one prompt covers the whole call, allowed or refused as one: its first line names every operation, then each follows with its arguments, shortened on its own when long. `switch_browser` and `keep_signed_in` are never run through them: they are refused there and called directly, so Claude Code still asks you each time. Neither tool can run another one of the three.
 
 The external program and a Telegram bot's agent keep the full list of tools, as the table below gives it. A call to any operation by its own name still works for a session: `tools/call` accepts the old names, listed or not.
 
@@ -52,9 +69,9 @@ Run `node scripts/mcp-tools-size.ts` in the repository to print these sizes. A t
 
 | Caller | Tools before | Tokens before | Tools now | Tokens now |
 |---|---|---|---|---|
-| Session | 58 | 17,855 | 14 | 3,099 |
-| Pipeline agent | 58 | 17,855 | 21 | 4,177 |
-| Session with workers (Codex) | 61 | 18,405 | 14 | 3,110 |
+| Session | 58 | 17,855 | 14 | 3,327 |
+| Pipeline agent | 58 | 17,855 | 21 | 4,404 |
+| Session with workers (Codex) | 61 | 18,405 | 14 | 3,337 |
 | External program | 46 | 15,566 | 46 | 15,566 |
 | Telegram bot's agent | 15 | 2,696 | 15 | 2,696 |
 
