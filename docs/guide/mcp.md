@@ -61,7 +61,7 @@ They run one after the other, in that order, and the answer is one text with a r
 
 Each operation of a list passes the same checks as alone: a list opens nothing more.
 
-Permissions stay where they were. `read_operation` and `run_operation` ask like any tool, and the prompt shows the operation and its arguments, not the wrapper. For a list, one prompt covers the whole call, allowed or refused as one: its first line names every operation, then each follows with its arguments, shortened on its own when long. `switch_browser` and `keep_signed_in` are never run through them: they are refused there and called directly, so Claude Code still asks you each time. Neither tool can run another one of the three.
+Permissions stay where they were. `read_operation` and `run_operation` ask like any tool, and the prompt shows the operation and its arguments, not the wrapper. For a list, one prompt covers the whole call, allowed or refused as one: its first line names every operation, then each follows with its arguments, shortened on its own when long. A list of one reads like a single call. `switch_browser` and `keep_signed_in` are never run through them: they are refused there and called directly, so Claude Code still asks you each time. Neither tool can run another one of the three.
 
 The external program and a Telegram bot's agent keep the full list of tools, as the table below gives it. A call to any operation by its own name still works for a session: `tools/call` accepts the old names, listed or not.
 
@@ -69,9 +69,9 @@ Run `node scripts/mcp-tools-size.ts` in the repository to print these sizes. A t
 
 | Caller | Tools before | Tokens before | Tools now | Tokens now |
 |---|---|---|---|---|
-| Session | 58 | 17,855 | 14 | 3,327 |
-| Pipeline agent | 58 | 17,855 | 21 | 4,404 |
-| Session with workers (Codex) | 61 | 18,405 | 14 | 3,337 |
+| Session | 58 | 17,855 | 14 | 3,384 |
+| Pipeline agent | 58 | 17,855 | 21 | 4,461 |
+| Session with workers (Codex) | 61 | 18,405 | 14 | 3,395 |
 | External program | 46 | 15,566 | 46 | 15,566 |
 | Telegram bot's agent | 15 | 2,696 | 15 | 2,696 |
 

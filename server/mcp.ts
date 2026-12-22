@@ -728,7 +728,7 @@ const operationEntry = { type: 'object', properties: { name: { type: 'string' },
 const operationList = { type: 'array', minItems: 1, maxItems: MAX_OPERATIONS, description: 'Several operations, run in order, in place of name and arguments', items: operationEntry };
 /** One operation or a list: the server checks which, the model API refuses a oneOf there. */
 const runnerSchema = { type: 'object', properties: { ...operationProperties, operations: operationList } };
-const SEVERAL = 'Give `operations` to run several in one call, in order, with one result each; when one needs the result of another, make a second call.';
+const SEVERAL = 'With several to run, put them all in `operations` of one call rather than one call each: they run in order, with one result each. When one needs the result of another, make a second call.';
 
 /**
  * What a session lists as tools in place of the whole catalogue: the operations it has a tool of its own for (the ones it
@@ -744,7 +744,7 @@ export function listedFor(caller: Caller, workers: readonly WorkerCli[] = [], on
   const operations = operationsFor(caller, workers, onAgent);
   const find = {
     name: FIND_OPERATIONS,
-    description: `Searches the Atrium operations you can run and gives their description and input schema. Give a query (words of the name or description) or the names you know. Run what you find with read_operation (read-only operations) or run_operation (the others). The operations: ${operations.map((each) => each.name).join(', ')}.`,
+    description: `Searches the Atrium operations you can run and gives their description and input schema. Give a query (words of the name or description) or the names you know. Run what you find with read_operation (read-only operations) or run_operation (the others); several go in one call, in the operations list of run_operation, which takes read-only ones too. The operations: ${operations.map((each) => each.name).join(', ')}.`,
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Words to look for in the names and descriptions' }, names: { type: 'array', items: { type: 'string' }, description: 'The names of the operations to give the schema of' } } },
     annotations: read,
   };
@@ -1505,7 +1505,7 @@ const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0',
 const INSTRUCTIONS = 'Drives Atrium, the app the sessions run in: triggers (sessions started on a schedule or by a webhook), new sessions, the crew, the mods and their dashboards, the pull requests a session links, and a few display settings.';
 
 /** What a session is told first: its tool list is short, the other operations are reached by name. */
-const SESSION_INSTRUCTIONS = 'The tools listed are the ones you use often. The other operations (notify, delegate, send_file, create_session, create_trigger, list_mods...) are not tools of their own: find_operations searches them and gives their schema, read_operation runs a read-only one, run_operation runs any other, by name with its arguments. Both take several at once: `operations: [{name, arguments}, ...]`. ';
+const SESSION_INSTRUCTIONS = 'The tools listed are the ones you use often. The other operations (notify, delegate, send_file, create_session, create_trigger, list_mods...) are not tools of their own: find_operations searches them and gives their schema, read_operation runs a read-only one, run_operation runs any other, by name with its arguments. To run several, put them in one call: `operations: [{name, arguments}, ...]`. ';
 
 /** One JSON-RPC message; null for a notification (nothing to answer). */
 async function answer(api: OpenSpaceApi, caller: Caller, message: unknown, version: string): Promise<Json | null> {
