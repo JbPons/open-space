@@ -39,12 +39,29 @@ Une session ne liste pas tout le catalogue ci-dessous comme des outils : cela co
 | Outil | Ce qu'il fait |
 |---|---|
 | `find_operations` | Cherche les opérations par des mots de leur nom ou de leur description, ou donne celles nommées dans `names` : description et schéma d'entrée. Une recherche en liste 10 au plus, les meilleures. Pas de demande de permission. |
-| `read_operation` | Lance une opération en lecture seule par son `name`, avec ses `arguments` (`list_triggers`, `list_mods`...). Elle refuse une opération qui change quelque chose. |
-| `run_operation` | Lance toute autre opération par son `name`, avec ses `arguments`. Cela revient à appeler l'outil de l'opération lui-même. |
+| `read_operation` | Lance une opération en lecture seule par son `name`, avec ses `arguments` (`list_triggers`, `list_mods`...). Elle refuse une opération qui change quelque chose. Prend aussi une liste. |
+| `run_operation` | Lance toute autre opération par son `name`, avec ses `arguments`. Cela revient à appeler l'outil de l'opération lui-même. Prend aussi une liste. |
 
 Une session qui veut `create_trigger` appelle donc `find_operations` avec `{"query": "create trigger"}`, lit le schéma reçu, puis appelle `run_operation` avec `{"name": "create_trigger", "arguments": {...}}`. Le serveur le dit à la session dans ses instructions.
 
-Les permissions restent où elles étaient. `read_operation` et `run_operation` demandent comme n'importe quel outil, et la demande montre l'opération et ses arguments, pas l'enveloppe. `switch_browser` et `keep_signed_in` ne passent jamais par eux : ils y sont refusés et s'appellent directement, donc Claude Code te demande toujours ton accord. Aucun des trois outils ne peut en lancer un autre.
+### Plusieurs opérations en un appel
+
+`read_operation` et `run_operation` prennent aussi `operations`, une liste de 1 à 10 `{name, arguments}`, à la place de `name` et `arguments` :
+
+```json
+{
+  "operations": [
+    { "name": "create_trigger", "arguments": { "name": "Chaque nuit", "prompt": "Vérifie le build.", "kind": "webhook" } },
+    { "name": "list_mods" }
+  ]
+}
+```
+
+Elles sont lancées l'une après l'autre, dans cet ordre, et la réponse est un seul texte avec un résultat chacune, précédé de `1. create_trigger: ok` ou `2. list_mods: error`. Une opération qui échoue ou qui est refusée n'arrête pas les autres : quand l'une a besoin du résultat d'une autre, fais un second appel. L'appel ne compte comme une erreur que si toutes les opérations ont échoué. Une liste vide, de plus de 10 entrées ou donnée avec `name` ou `arguments` ne lance rien.
+
+Chaque opération d'une liste passe les mêmes contrôles que seule : une liste n'ouvre rien de plus.
+
+Les permissions restent où elles étaient. `read_operation` et `run_operation` demandent comme n'importe quel outil, et la demande montre l'opération et ses arguments, pas l'enveloppe. Pour une liste, une seule demande couvre tout l'appel, autorisé ou refusé d'un bloc : sa première ligne nomme toutes les opérations, puis chacune suit avec ses arguments, raccourcis séparément quand ils sont longs. `switch_browser` et `keep_signed_in` ne passent jamais par eux : ils y sont refusés et s'appellent directement, donc Claude Code te demande toujours ton accord. Aucun des trois outils ne peut en lancer un autre.
 
 Le programme externe et l'agent d'un bot Telegram gardent la liste complète des outils, comme le tableau plus bas la donne. Une session peut encore appeler une opération par son propre nom : `tools/call` accepte les anciens noms, listés ou non.
 
@@ -52,9 +69,9 @@ Lance `node scripts/mcp-tools-size.ts` dans le dépôt pour afficher ces tailles
 
 | Appelant | Outils avant | Jetons avant | Outils maintenant | Jetons maintenant |
 |---|---|---|---|---|
-| Session | 58 | 17 855 | 14 | 3 099 |
-| Agent de pipeline | 58 | 17 855 | 21 | 4 177 |
-| Session avec workers (Codex) | 61 | 18 405 | 14 | 3 110 |
+| Session | 58 | 17 855 | 14 | 3 327 |
+| Agent de pipeline | 58 | 17 855 | 21 | 4 404 |
+| Session avec workers (Codex) | 61 | 18 405 | 14 | 3 337 |
 | Programme externe | 46 | 15 566 | 46 | 15 566 |
 | Agent d'un bot Telegram | 15 | 2 696 | 15 | 2 696 |
 
