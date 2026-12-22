@@ -22,7 +22,7 @@ A new bot is linked to no chat. Open it in Telegram and tap **Start**. If the bu
 
 Open Space looks at the sessions every 2 seconds and tells each linked bot about the sessions it follows:
 
-- a permission, with **Allow**, **Deny** and **Always** buttons;
+- a permission, with **Allow**, **Deny** and **Always** buttons. One too long for a Telegram message is cut and only has **Deny**: allow it in Open Space;
 - a question, with a button per option. You can also reply to the message with your own answer;
 - a request for keys: only a notice. Keys are given in Open Space, never in Telegram;
 - the files a session sends;

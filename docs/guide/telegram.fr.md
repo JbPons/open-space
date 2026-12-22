@@ -22,7 +22,7 @@ Un nouveau bot n'est relié à aucune conversation. Ouvre-le dans Telegram et ap
 
 Open Space regarde les sessions toutes les 2 secondes et prévient chaque bot relié pour les sessions qu'il suit :
 
-- une permission, avec les boutons **Autoriser**, **Refuser** et **Toujours** ;
+- une permission, avec les boutons **Autoriser**, **Refuser** et **Toujours**. Trop longue pour un message Telegram, elle est coupée et n'a que **Refuser** : autorise-la dans Open Space ;
 - une question, avec un bouton par option. Tu peux aussi répondre au message avec ta propre réponse ;
 - une demande de clés : un simple avis. Les clés se donnent dans Open Space, jamais dans Telegram ;
 - les fichiers qu'une session envoie ;

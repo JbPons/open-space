@@ -120,6 +120,45 @@ describe('the chat bots', () => {
     }
   });
 
+  it('offers no approval of a request it cannot show whole, and still says how it was answered', async () => {
+    const session = { name: 'JD' } as SessionInfo;
+    const wait = (detail: string): PermissionPrompt => ({ requestId: 'r1', who: 'JD', tool: 'mcp__open-space__run_operation', detail, canAlways: true });
+    const offered = (buttons: telegram.Button[][]) => buttons.flat().map((button) => button.callback_data.split(':')[2]);
+    const room = telegram.MAX_TEXT - st.messengers.permission('JD', 'mcp__open-space__run_operation', 'x').length + 1;
+    const whole = waitMessage(session, wait('x'.repeat(room)), 'a');
+    assert.deepEqual([whole.text.length, offered(whole.buttons)], [telegram.MAX_TEXT, ['allow', 'deny', 'always']]);
+    const cut = waitMessage(session, wait('x'.repeat(room + 1)), 'b');
+    assert.ok(cut.text.length <= telegram.MAX_TEXT && cut.text.endsWith(`…\n\n${st.messengers.tooLongToAllow}`), cut.text.slice(-200));
+    assert.deepEqual(offered(cut.buttons), ['deny']);
+
+    const fake = fakeTelegram();
+    const done: string[] = [];
+    const long = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'perm', stateSince: 0, permissions: [wait('y'.repeat(5000))] } as unknown as SessionInfo;
+    const messengers = new Messengers({
+      file: path.join(base, 'messengers-long.json'), api: fake.api,
+      sessions: () => [long], events: () => [], lastWords: () => '', triggers: () => [],
+      answer: (id, requestId, decision) => done.push(`answer ${id} ${requestId} ${decision}`),
+      reply: () => {}, send: () => {}, interrupt: () => {}, remote: () => {}, fire: async () => { throw new Error('unused'); },
+      startSession: async () => long, folders: () => ['/work/pilou'], saveUpload: (name) => name, attachment: () => null,
+      agent: async () => ({ text: '', conversation: null }), giveSecrets: () => [], onChange: () => {}, log: () => {},
+    });
+    try {
+      messengers.save(undefined, { name: 'Phone', token: TOKEN, allSessions: true, model: '' });
+      fake.message(`/start ${messengers.list()[0]!.linkCode}`);
+      await until(() => messengers.list()[0]!.linked);
+      await messengers.tick();
+      const sent = fake.sent('sendMessage').find((each) => String(each.body.text).includes('yyy'))!;
+      const [deny] = (sent.body.reply_markup as { inline_keyboard: telegram.Button[][] }).inline_keyboard[0]!;
+      fake.push({ callback_query: { id: 'cb1', data: deny!.callback_data, message: { message_id: sent.id!, chat: { id: 42 } } } });
+      await until(() => fake.sent('editMessageText').length === 1);
+      assert.deepEqual(done, ['answer s1 r1 deny']);
+      const edited = String(fake.sent('editMessageText')[0]!.body.text);
+      assert.ok(edited.length <= telegram.MAX_TEXT && edited.endsWith(st.messengers.decided.deny), edited.slice(-200));
+    } finally {
+      messengers.stop();
+    }
+  });
+
   it('does not follow a session it started while Remote Control is on, unless told to', async () => {
     const fake = fakeTelegram();
     const session = { id: 's1', name: 'JD', cwd: '/work/pilou', state: 'work', stateSince: 0, permissions: [], turns: 0 } as unknown as SessionInfo;
