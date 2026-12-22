@@ -191,3 +191,5 @@ How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for cha
 - Atrium is not an Anthropic product. Claude and Claude Code are trademarks of Anthropic, and the other agents' names belong to their owners.
 
 MIT licence, by [Fantomiald](https://github.com/Fantomiald).
+
+Trial line.

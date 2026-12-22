@@ -458,3 +458,5 @@ Une session, un mod ou un navigateur peut sortir d'Atrium dans une fenêtre à l
 ### Socle Windows
 
 Le packaging NSIS, les processus et l’arrêt IPC Windows sont documentés dans [windows-runtime.md](windows/windows-runtime.md). Les autres intégrations Windows sont séparées en PRs par fonctionnalité ; leurs notes de revue vivent dans `docs/windows/`.
+
+Trial line.
