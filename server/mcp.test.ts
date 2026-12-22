@@ -1634,5 +1634,7 @@ describe('several operations in one run_operation or read_operation call', () =>
     }
     const init = await call(api, 'initialize', { protocolVersion: '2025-06-18' });
     assert.match(String(init.result!.instructions), /operations: \[\{name, arguments\}/);
+    // said where a session reads before it runs: one call for all of them, not one each
+    for (const each of ['find_operations', 'read_operation', 'run_operation']) assert.match((tools as unknown as { name: string; description: string }[]).find((found) => found.name === each)!.description, /one call/, each);
   });
 });

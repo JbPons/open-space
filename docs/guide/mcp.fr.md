@@ -61,7 +61,7 @@ Elles sont lancées l'une après l'autre, dans cet ordre, et la réponse est un 
 
 Chaque opération d'une liste passe les mêmes contrôles que seule : une liste n'ouvre rien de plus.
 
-Les permissions restent où elles étaient. `read_operation` et `run_operation` demandent comme n'importe quel outil, et la demande montre l'opération et ses arguments, pas l'enveloppe. Pour une liste, une seule demande couvre tout l'appel, autorisé ou refusé d'un bloc : sa première ligne nomme toutes les opérations, puis chacune suit avec ses arguments, raccourcis séparément quand ils sont longs. `switch_browser` et `keep_signed_in` ne passent jamais par eux : ils y sont refusés et s'appellent directement, donc Claude Code te demande toujours ton accord. Aucun des trois outils ne peut en lancer un autre.
+Les permissions restent où elles étaient. `read_operation` et `run_operation` demandent comme n'importe quel outil, et la demande montre l'opération et ses arguments, pas l'enveloppe. Pour une liste, une seule demande couvre tout l'appel, autorisé ou refusé d'un bloc : sa première ligne nomme toutes les opérations, puis chacune suit avec ses arguments, raccourcis séparément quand ils sont longs. Une liste d'une seule opération se lit comme un appel simple. `switch_browser` et `keep_signed_in` ne passent jamais par eux : ils y sont refusés et s'appellent directement, donc Claude Code te demande toujours ton accord. Aucun des trois outils ne peut en lancer un autre.
 
 Le programme externe et l'agent d'un bot Telegram gardent la liste complète des outils, comme le tableau plus bas la donne. Une session peut encore appeler une opération par son propre nom : `tools/call` accepte les anciens noms, listés ou non.
 
@@ -69,9 +69,9 @@ Lance `node scripts/mcp-tools-size.ts` dans le dépôt pour afficher ces tailles
 
 | Appelant | Outils avant | Jetons avant | Outils maintenant | Jetons maintenant |
 |---|---|---|---|---|
-| Session | 58 | 17 855 | 14 | 3 327 |
-| Agent de pipeline | 58 | 17 855 | 21 | 4 404 |
-| Session avec workers (Codex) | 61 | 18 405 | 14 | 3 337 |
+| Session | 58 | 17 855 | 14 | 3 384 |
+| Agent de pipeline | 58 | 17 855 | 21 | 4 461 |
+| Session avec workers (Codex) | 61 | 18 405 | 14 | 3 395 |
 | Programme externe | 46 | 15 566 | 46 | 15 566 |
 | Agent d'un bot Telegram | 15 | 2 696 | 15 | 2 696 |
 

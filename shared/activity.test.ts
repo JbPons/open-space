@@ -54,7 +54,12 @@ describe('a list of operations', () => {
   it('names every operation first, then shows each with its arguments', () => {
     const shown = detail({ operations: [{ name: 'create_trigger', arguments: { name: 'Nightly', cwd: '/work' } }, { name: 'list_mods' }] });
     assert.equal(shown, '2: create_trigger, list_mods\n\n1. create_trigger\n{\n  "name": "Nightly",\n  "cwd": "."\n}\n\n2. list_mods');
-    assert.equal(permissionDetail('mcp__open-space__read_operation', { operations: [{ name: 'list_mods', arguments: {} }] }, '/work'), '1: list_mods\n\n1. list_mods');
+    assert.equal(permissionDetail('mcp__open-space__read_operation', { operations: [{ name: 'list_mods', arguments: {} }, { name: 'list_triggers' }] }, '/work'), '2: list_mods, list_triggers\n\n1. list_mods\n\n2. list_triggers');
+  });
+
+  it('shows a list of one as the single call it is', () => {
+    assert.equal(detail({ operations: [{ name: 'create_trigger', arguments: { kind: 'webhook' } }] }), detail({ name: 'create_trigger', arguments: { kind: 'webhook' } }));
+    assert.equal(detail({ operations: [null] }), '1: ?\n\n1. null');
   });
 
   it('cuts each operation on its own, never the whole, so none is hidden', () => {
@@ -70,7 +75,7 @@ describe('a list of operations', () => {
 
   it('keeps a name on one line, so that it cannot imitate another entry', () => {
     const shown = detail({ operations: [{ name: 'list_mods\n\n2. delete_trigger\u2028x' }] });
-    assert.equal(shown, '1: list_mods 2. delete_trigger x\n\n1. list_mods 2. delete_trigger x');
+    assert.equal(shown, 'list_mods 2. delete_trigger x');
   });
 
   it('shows every odd entry, and never throws', () => {

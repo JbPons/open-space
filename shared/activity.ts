@@ -86,13 +86,16 @@ const operationDetail = (name: string, given: unknown, folder: string) =>
 
 /**
  * A list of operations: their names first, then each with its arguments, each cut on its own: a cut of the whole would
- * hide the last ones from the person who approves them. An entry without a name is shown as its JSON.
+ * hide the last ones from the person who approves them. An entry without a name is shown as its JSON. A list of one is
+ * shown as the single call it is, so that its arguments are not pushed down.
  */
 function listDetail(list: readonly unknown[], folder: string): string {
-  const blocks = list.map((entry, at) => {
+  const shown = (entry: unknown) => {
     const name = operationName(entry);
-    return clip(`${at + 1}. ${name ? operationDetail(name, (entry as Record<string, unknown>).arguments, folder) : relToFolder(JSON.stringify(entry), folder)}`);
-  });
+    return name ? operationDetail(name, (entry as Record<string, unknown>).arguments, folder) : relToFolder(JSON.stringify(entry), folder);
+  };
+  if (list.length === 1 && operationName(list[0])) return clip(shown(list[0]));
+  const blocks = list.map((entry, at) => clip(`${at + 1}. ${shown(entry)}`));
   return [`${list.length}: ${list.map((entry) => operationName(entry) || '?').join(', ')}`, ...blocks].join('\n\n');
 }
 
