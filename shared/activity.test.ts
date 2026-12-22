@@ -47,6 +47,52 @@ describe('the operation tools of the open-space server', () => {
   });
 });
 
+describe('a list of operations', () => {
+  const RUN = 'mcp__open-space__run_operation';
+  const detail = (input: Record<string, unknown>) => permissionDetail(RUN, input, '/work');
+
+  it('names every operation first, then shows each with its arguments', () => {
+    const shown = detail({ operations: [{ name: 'create_trigger', arguments: { name: 'Nightly', cwd: '/work' } }, { name: 'list_mods' }] });
+    assert.equal(shown, '2: create_trigger, list_mods\n\n1. create_trigger\n{\n  "name": "Nightly",\n  "cwd": "."\n}\n\n2. list_mods');
+    assert.equal(permissionDetail('mcp__open-space__read_operation', { operations: [{ name: 'list_mods', arguments: {} }] }, '/work'), '1: list_mods\n\n1. list_mods');
+  });
+
+  it('cuts each operation on its own, never the whole, so none is hidden', () => {
+    const names = Array.from({ length: 10 }, (_, at) => `operation_${at}`);
+    const blocks = detail({ operations: names.map((name) => ({ name, arguments: { text: 'y'.repeat(3000) } })) }).split('\n\n');
+    assert.equal(blocks.length, 11);
+    assert.equal(blocks[0], `10: ${names.join(', ')}`);
+    for (const [at, name] of names.entries()) {
+      assert.ok(blocks[at + 1].startsWith(`${at + 1}. ${name}\n`), name);
+      assert.equal(blocks[at + 1].length, 1500, name);
+    }
+  });
+
+  it('keeps a name on one line, so that it cannot imitate another entry', () => {
+    const shown = detail({ operations: [{ name: 'list_mods\n\n2. delete_trigger\u2028x' }] });
+    assert.equal(shown, '1: list_mods 2. delete_trigger x\n\n1. list_mods 2. delete_trigger x');
+  });
+
+  it('shows every odd entry, and never throws', () => {
+    const shown = detail({ operations: [null, 7, 'delete_trigger', { arguments: { id: 'a' } }, { name: 42 }, [1], { name: 'x', arguments: 'odd' }] });
+    assert.equal(shown, '7: ?, ?, ?, ?, ?, ?, x\n\n1. null\n\n2. 7\n\n3. "delete_trigger"\n\n4. {"arguments":{"id":"a"}}\n\n5. {"name":42}\n\n6. [1]\n\n7. x\n"odd"');
+    assert.equal(detail({ operations: ['z'.repeat(3000)] }).split('\n\n')[1].length, 1500);
+  });
+
+  it('shows the input as it is when the server refuses its shape', () => {
+    for (const input of [{ operations: [{ name: 'list_mods' }], name: 'delete_trigger' }, { operations: [{ name: 'list_mods' }], arguments: { id: 'a' } }, { operations: 'list_mods' }, { operations: [], name: 'delete_trigger' }]) {
+      assert.equal(detail(input), JSON.stringify(input, null, 2));
+    }
+  });
+
+  it('labels the call with the operations it runs', () => {
+    assert.equal(actDetail(RUN, { operations: [{ name: 'create_trigger' }, { name: 'list_triggers' }] }), 'create trigger, list triggers');
+    assert.equal(actDetail(RUN, { operations: Array.from({ length: 10 }, () => ({ name: 'create_trigger' })) }).length, 80);
+    assert.equal(actDetail(RUN, { operations: [null, {}] }), 'run operation');
+    assert.equal(actDetail('mcp__other__run_operation', { operations: [{ name: 'create_trigger' }] }), 'run operation');
+  });
+});
+
 describe('fromSentence', () => {
   it('starts a text cut at its start on its next sentence', () => {
     assert.equal(fromSentence('…s pu le tester. Regarde-le chez toi.'), 'Regarde-le chez toi.');
