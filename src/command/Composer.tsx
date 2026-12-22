@@ -283,3 +283,4 @@ function CompactHint({ session }: { session: SessionInfo }) {
 }
 
 /** Remote Control: the phone, with a dot that says whether it is on; what it does and where it is at in its tooltip. */
+// trial: a change to the code
