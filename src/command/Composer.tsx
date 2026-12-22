@@ -112,7 +112,7 @@ export const Composer = memo(function Composer({ session, attachments }: { sessi
   const fieldId = `composer-field-${session.id}`;
   const field = (
     <CommandField
-      id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={setText} onSubmit={submit} placeholder={placeholder}
+      id={fieldId} label={words.fieldLabel(displayName(session))} value={text} onChange={(v) => { const added = v.slice(text.length); setTimeout(() => setText((t) => t + added), 30); }} onSubmit={submit} placeholder={placeholder}
       onPaste={attachments.onPaste} shell={shells} cwd={session.cwd} agentCommands={session.provider ? session.commands ?? NO_COMMANDS : undefined} own provider={session.provider ?? 'claude'} people={people} paths={{ sessionId: session.id }}
       suggestion={suggesting && !busy && !stopped && !note && !attachments.items.length ? session.suggestion : undefined}
     />
