@@ -5,9 +5,11 @@ use std::cell::{Cell, RefCell};
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
+use shared::automation::teams::parse_team_input;
+use shared::automation::triggers::{default_trigger, parse_trigger_input};
 use shared::types::{
     AccountsBrowser, Agent, AgentRole, Dashboard, FollowMode, LaunchChoice, LibraryAgent, ListSections, ModInfo, ModSettings, PermissionDecision, Preferences, PullRequestLink,
-    RunTune, SessionInfo, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TuneChange, WorkerCli, WorkerInfo,
+    RunTune, SessionInfo, Team, TeamError, TeamRun, Trigger, TriggerAuthor, TriggerError, TriggerRun, TriggerRunOutcome, TuneChange, WorkerCli, WorkerInfo,
 };
 
 use super::*;
@@ -47,6 +49,13 @@ pub fn team(fields: Value) -> Team {
     )
 }
 
+pub fn run(fields: Value) -> TeamRun {
+    built(json!({ "id": "run1", "teamId": "p1", "teamName": "App", "at": 0, "task": "", "members": [] }), fields)
+}
+
+/// A pipeline launched: its id, the task, the account, the choices and whether a run made it.
+pub type Launch = (String, String, Option<String>, Vec<LaunchChoice>, bool);
+
 pub struct FakeApi {
     pub sessions: RefCell<Vec<SessionInfo>>,
     pub triggers: RefCell<Vec<Trigger>>,
@@ -58,6 +67,24 @@ pub struct FakeApi {
     pub places: Cell<Places>,
     /// what the tools did, a line each
     pub done: RefCell<Vec<String>>,
+    pub agents: RefCell<Vec<LibraryAgent>>,
+    pub team_runs: RefCell<Vec<TeamRun>>,
+    /// what each change of a trigger replaced, and who made it (the id, the author, the prompt before)
+    pub history: RefCell<Vec<(String, TriggerAuthor, String)>>,
+    pub deleted: RefCell<Vec<(Trigger, TriggerAuthor)>>,
+    /// who saved each trigger, new ones included
+    pub authors: RefCell<Vec<TriggerAuthor>>,
+    pub runs: RefCell<Vec<(String, RunTune)>>,
+    pub run_outcome: RefCell<TriggerRunOutcome>,
+    /// every pipeline as a tool gave it to be saved
+    pub saved_teams: RefCell<Vec<Value>>,
+    /// whether a saved pipeline replaces those there are
+    pub keeps_teams: Cell<bool>,
+    pub launches: RefCell<Vec<Launch>>,
+    /// the run a session is in and who it is there
+    pub member_of: RefCell<Option<(TeamRun, String)>>,
+    pub said: RefCell<Result<TeamSaid, TeamGone>>,
+    pub send_back: Cell<Option<SendBackRefusal>>,
 }
 
 impl Default for FakeApi {
@@ -72,6 +99,19 @@ impl Default for FakeApi {
             preferences: RefCell::new(default_preferences("/home/ada")),
             places: Cell::new(Places { max: 12, for_runs: 9, live: 1, set_by: "settings" }),
             done: RefCell::default(),
+            agents: RefCell::default(),
+            team_runs: RefCell::default(),
+            history: RefCell::default(),
+            deleted: RefCell::default(),
+            authors: RefCell::default(),
+            runs: RefCell::default(),
+            run_outcome: RefCell::new(TriggerRunOutcome::Started),
+            saved_teams: RefCell::default(),
+            keeps_teams: Cell::new(false),
+            launches: RefCell::default(),
+            member_of: RefCell::default(),
+            said: RefCell::new(Err(TeamGone::NotInTeam)),
+            send_back: Cell::default(),
         }
     }
 }
@@ -101,20 +141,41 @@ impl OpenSpaceApi for FakeApi {
     fn last_runs(&self) -> Vec<TriggerRun> {
         Vec::new()
     }
-    fn save_trigger<'a>(&'a self, id: Option<&'a str>, raw: Json, _by: TriggerAuthor) -> ApiFuture<'a, Result<Trigger, TriggerError>> {
-        self.did(format!("save trigger {} {}", id.unwrap_or("new"), Value::Object(raw)));
-        unused()
+    fn save_trigger<'a>(&'a self, id: Option<&'a str>, raw: Json, by: TriggerAuthor) -> ApiFuture<'a, Result<Trigger, TriggerError>> {
+        let raw = Value::Object(raw);
+        self.did(format!("save trigger {} {raw}", id.unwrap_or("new")));
+        let before = id.and_then(|id| self.triggers.borrow().iter().find(|each| each.id == id).cloned());
+        let base = before.as_ref().map_or_else(default_trigger, |before| before.input.clone());
+        let input = match parse_trigger_input(&raw, &base) {
+            Ok(input) => input,
+            Err(error) => return ready(Ok(Err(error))),
+        };
+        let mut saved = trigger(json!({ "id": id.unwrap_or("abcdef1234"), "token": "secret-token-".repeat(4), "createdAt": 1 }));
+        saved.input = input;
+        self.authors.borrow_mut().push(by.clone());
+        if let Some(before) = before {
+            self.history.borrow_mut().push((saved.id.clone(), by, before.input.prompt));
+        }
+        let mut triggers = self.triggers.borrow_mut();
+        triggers.retain(|each| each.id != saved.id);
+        triggers.push(saved.clone());
+        ready(Ok(Ok(saved)))
     }
-    fn run_trigger<'a>(&'a self, id: &'a str, _tune: RunTune) -> ApiFuture<'a, TriggerRun> {
+    fn run_trigger<'a>(&'a self, id: &'a str, tune: RunTune) -> ApiFuture<'a, TriggerRun> {
         self.did(format!("run {id}"));
-        unused()
+        self.runs.borrow_mut().push((id.to_owned(), tune));
+        let outcome = self.run_outcome.borrow().clone();
+        ready(Ok(built(json!({ "id": "run00001", "triggerId": id, "at": 1, "source": "agent", "outcome": outcome, "sessionId": "s2" }), json!({}))))
     }
-    fn delete_trigger<'a>(&'a self, id: &'a str, _by: TriggerAuthor) -> ApiFuture<'a, bool> {
+    fn delete_trigger<'a>(&'a self, id: &'a str, by: TriggerAuthor) -> ApiFuture<'a, bool> {
         self.did(format!("delete trigger {id}"));
+        let mut triggers = self.triggers.borrow_mut();
+        let Some(at) = triggers.iter().position(|each| each.id == id) else { return ready(Ok(false)) };
+        self.deleted.borrow_mut().push((triggers.remove(at), by));
         ready(Ok(true))
     }
-    fn trigger_has_keys(&self, _id: &str) -> bool {
-        false
+    fn trigger_has_keys(&self, id: &str) -> bool {
+        id == "keyed00001"
     }
     fn start_session(&self, options: StartOptions) -> ApiFuture<'_, SessionInfo> {
         self.did(format!("start {}", options.cwd));
@@ -135,14 +196,18 @@ impl OpenSpaceApi for FakeApi {
         Ok(true)
     }
     fn agents(&self) -> Vec<LibraryAgent> {
-        Vec::new()
+        self.agents.borrow().clone()
     }
     fn create_agent(&self, fields: Agent) -> ApiFuture<'_, Option<LibraryAgent>> {
         self.did(format!("create agent {}", fields.name));
-        ready(Ok(None))
+        let id = format!("a{}", self.agents.borrow().len() + 1);
+        let made = LibraryAgent { agent: Agent { id, ..fields }, preset: false, modified: false };
+        self.agents.borrow_mut().push(made.clone());
+        ready(Ok(Some(made)))
     }
-    fn roles<'a>(&'a self, _cwd: &'a str) -> ApiFuture<'a, Vec<AgentRole>> {
-        ready(Ok(Vec::new()))
+    fn roles<'a>(&'a self, cwd: &'a str) -> ApiFuture<'a, Vec<AgentRole>> {
+        self.did(format!("roles {cwd}"));
+        ready(Ok(vec![AgentRole { name: "home-automation".into(), description: "Runs the house.".into(), model: String::new() }]))
     }
     fn settings(&self) -> Preferences {
         self.preferences.borrow().clone()
@@ -308,32 +373,48 @@ impl OpenSpaceApi for FakeApi {
         self.teams.borrow().clone()
     }
     fn team_runs(&self) -> Vec<TeamRun> {
-        Vec::new()
+        self.team_runs.borrow().clone()
     }
     fn save_team<'a>(&'a self, id: Option<&'a str>, raw: Json) -> ApiFuture<'a, Result<Team, TeamError>> {
-        self.did(format!("save team {} {}", id.unwrap_or("new"), Value::Object(raw)));
-        unused()
+        let raw = Value::Object(raw);
+        self.did(format!("save team {} {raw}", id.unwrap_or("new")));
+        self.saved_teams.borrow_mut().push(raw.clone());
+        let input = match parse_team_input(&raw) {
+            Ok(input) => input,
+            Err(error) => return ready(Ok(Err(error))),
+        };
+        let mut saved = team(json!({ "id": id.unwrap_or("abcdefgh12"), "createdAt": 1 }));
+        saved.input = input;
+        if self.keeps_teams.get() {
+            *self.teams.borrow_mut() = vec![saved.clone()];
+        }
+        ready(Ok(Ok(saved)))
     }
-    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, _account: Option<&'a str>, _choices: Vec<LaunchChoice>, _auto: bool) -> ApiFuture<'a, TeamRun> {
+    fn launch_team<'a>(&'a self, id: &'a str, task: &'a str, account: Option<&'a str>, choices: Vec<LaunchChoice>, auto: bool) -> ApiFuture<'a, TeamRun> {
         self.did(format!("launch {id} {task}"));
-        unused()
+        self.launches.borrow_mut().push((id.to_owned(), task.to_owned(), account.map(str::to_owned), choices, auto));
+        ready(Ok(run(json!({ "id": "run00001", "teamId": id, "task": task, "leadSessionId": "s7" }))))
     }
     fn team_of(&self, _session_id: &str) -> Option<(TeamRun, String)> {
-        None
+        self.member_of.borrow().clone()
     }
     fn team_status(&self, _run_id: &str) -> Value {
         Value::Null
     }
-    fn start_teammate<'a>(&'a self, _run_id: &'a str, _member_id: &'a str) -> ApiFuture<'a, bool> {
-        ready(Ok(false))
+    fn start_teammate<'a>(&'a self, run_id: &'a str, member_id: &'a str) -> ApiFuture<'a, bool> {
+        self.did(format!("start teammate {run_id} {member_id}"));
+        ready(Ok(true))
     }
-    fn team_say<'a>(&'a self, _session_id: &'a str, _text: &'a str, _news: bool) -> ApiFuture<'a, Result<TeamSaid, TeamGone>> {
-        ready(Ok(Err(TeamGone::NotInTeam)))
+    fn team_say<'a>(&'a self, session_id: &'a str, text: &'a str, news: bool) -> ApiFuture<'a, Result<TeamSaid, TeamGone>> {
+        self.did(format!("say {session_id} {news} {text}"));
+        ready(Ok(self.said.borrow().clone()))
     }
-    fn team_send_back<'a>(&'a self, _run_id: &'a str, _member_id: &'a str, _note: &'a str, _from: &'a str) -> ApiFuture<'a, Result<(), SendBackRefusal>> {
-        ready(Ok(Err(SendBackRefusal::Unknown)))
+    fn team_send_back<'a>(&'a self, run_id: &'a str, member_id: &'a str, note: &'a str, from: &'a str) -> ApiFuture<'a, Result<(), SendBackRefusal>> {
+        self.did(format!("send back {run_id} {member_id} {from} {note}"));
+        ready(Ok(self.send_back.get().map_or(Ok(()), Err)))
     }
-    fn tag_team_run<'a>(&'a self, _run_id: &'a str, _tags: Vec<String>) -> ApiFuture<'a, ()> {
+    fn tag_team_run<'a>(&'a self, run_id: &'a str, tags: Vec<String>) -> ApiFuture<'a, ()> {
+        self.did(format!("tag run {run_id} {}", tags.join("|")));
         ready(Ok(()))
     }
     fn stop_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, ()> {
@@ -342,7 +423,7 @@ impl OpenSpaceApi for FakeApi {
     }
     fn halt_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, bool> {
         self.did(format!("halt run {run_id}"));
-        ready(Ok(true))
+        ready(Ok(run_id == "run1"))
     }
     fn continue_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, bool> {
         self.did(format!("continue run {run_id}"));
@@ -350,13 +431,14 @@ impl OpenSpaceApi for FakeApi {
     }
     fn reopen_team_run<'a>(&'a self, run_id: &'a str) -> ApiFuture<'a, ()> {
         self.did(format!("reopen run {run_id}"));
-        unused()
+        ready(Err("This run cannot reopen.".into()))
     }
     fn rename_team_run<'a>(&'a self, run_id: &'a str, name: &'a str) -> ApiFuture<'a, ()> {
         self.did(format!("rename run {run_id} {name}"));
         ready(Ok(()))
     }
-    fn team_verdict<'a>(&'a self, _session_id: &'a str, _ok: bool, _reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
-        ready(Ok(Err(VerdictRefusal::NotInTeam)))
+    fn team_verdict<'a>(&'a self, session_id: &'a str, ok: bool, reason: &'a str) -> ApiFuture<'a, Result<(), VerdictRefusal>> {
+        self.did(format!("verdict {session_id} {ok} {reason}"));
+        ready(Ok(if session_id == "s1" { Ok(()) } else { Err(VerdictRefusal::Lead) }))
     }
 }
