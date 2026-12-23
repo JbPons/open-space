@@ -8,6 +8,7 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | `app` | the window: `screens/<screen>`, `desktop/<subject>` (the side of the system), `theme`, `kit`, `icons`, `sound`, `keys`, `access` |
 | `tools/serve.ts` | a throwaway server with made up data, two pipelines, a demo mod and changed files in its first conversation |
 | `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
+| `tools/convert-words.ts` | writes `core/src/words` from `src/i18n`, the only source of the words: run it after a change there, the tests fail until then |
 
 It has the list of sessions, their conversations side by side in Markdown with selection and search (Cmd+F), a message box each and one mod with a menu above it. Every other screen has its folder, still empty. The pipeline graph is shown alone, with `--part graph`. A line at the top says when the server is not there. Tried on macOS only.
 
