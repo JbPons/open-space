@@ -3,8 +3,8 @@
 //
 //   npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs
 //
-// It writes `userData/` (the database as Chromium leaves it, window.json, out-windows.json) and `values.json` (what
-// must come back). No window is shown. The port is not 4848, so that an Atrium in use is never touched.
+// It writes `electron-user-data.json` (the files of that folder, each in base64: the database as Chromium leaves it,
+// window.json, out-windows.json) and `values.json` (what must come back). No window is shown. The port is not 4848, so that an Atrium in use is never touched.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -94,17 +94,17 @@ function write() {
     const run = spawnSync(electron, [__filename, path.join(temporary, 'userData'), stepsFile], { stdio: 'inherit', timeout: 60_000 });
     if (run.status !== 0) throw new Error(`Electron stopped with ${run.status ?? run.signal}`);
   }
-  const userData = path.join(__dirname, 'userData');
-  const database = path.join('Local Storage', 'leveldb');
-  fs.rmSync(userData, { recursive: true, force: true });
-  fs.mkdirSync(path.join(userData, database), { recursive: true });
+  const database = 'Local Storage/leveldb';
+  const files = {};
   // not LOG nor LOG.old: they are not data, and they name the folders of this computer
-  for (const name of fs.readdirSync(path.join(temporary, 'userData', database))) {
-    if (!name.startsWith('LOG')) fs.copyFileSync(path.join(temporary, 'userData', database, name), path.join(userData, database, name));
+  for (const name of fs.readdirSync(path.join(temporary, 'userData', database)).sort()) {
+    if (!name.startsWith('LOG')) files[`${database}/${name}`] = fs.readFileSync(path.join(temporary, 'userData', database, name));
   }
   // as desktop/main.ts writes them
-  fs.writeFileSync(path.join(userData, 'window.json'), JSON.stringify(WINDOW));
-  fs.writeFileSync(path.join(userData, 'out-windows.json'), JSON.stringify(OUT));
+  files['window.json'] = Buffer.from(JSON.stringify(WINDOW));
+  files['out-windows.json'] = Buffer.from(JSON.stringify(OUT));
+  const packed = Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, bytes.toString('base64')]));
+  fs.writeFileSync(path.join(__dirname, 'electron-user-data.json'), `${JSON.stringify(packed, null, 2)}\n`);
   const expected = Object.fromEntries(Object.entries(VALUES).map(([key, value]) => [`poste:${key}`, value]));
   fs.writeFileSync(path.join(__dirname, 'values.json'), `${JSON.stringify(expected)}\n`);
   fs.rmSync(temporary, { recursive: true, force: true });

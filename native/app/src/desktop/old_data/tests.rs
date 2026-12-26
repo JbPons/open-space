@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::SystemTime;
 
 use atrium_core::help::preferences::Preferences;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 use super::{carry, places};
@@ -37,7 +39,12 @@ impl Folder {
     /// A copy of the folder the installed app wrote.
     fn installed() -> Self {
         let folder = Self::new();
-        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/desktop/old_data/fixtures/userData"), &folder.old());
+        let files: BTreeMap<&str, &str> = serde_json::from_str(include_str!("fixtures/electron-user-data.json")).unwrap();
+        for (name, bytes) in files {
+            let path = folder.old().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, STANDARD.decode(bytes).unwrap()).unwrap();
+        }
         folder
     }
 
@@ -70,18 +77,6 @@ impl Drop for Folder {
 
 fn preferences(folder: &Path) -> Map<String, Value> {
     fs::read(folder.join("preferences.json")).map(|bytes| serde_json::from_slice(&bytes).unwrap()).unwrap_or_default()
-}
-
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().map(Result::unwrap) {
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy(&entry.path(), &target);
-        } else {
-            fs::write(target, fs::read(entry.path()).unwrap()).unwrap();
-        }
-    }
 }
 
 /// Every file under `folder`: its bytes and when it was written.
