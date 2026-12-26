@@ -72,18 +72,8 @@ const PRICES: &[(&str, Price)] = &[
 /// The list prices Atrium ships for the models it has none of its own for, by model key: input, output, cache read. Read
 /// from the file scripts/update-model-prices.ts writes, so that there is one copy of them.
 pub fn model_prices() -> &'static HashMap<String, [f64; 3]> {
-    static SHIPPED: LazyLock<HashMap<String, [f64; 3]>> = LazyLock::new(|| read_prices(include_str!("../../../../shared/model-prices-data.ts")));
+    static SHIPPED: LazyLock<HashMap<String, [f64; 3]>> = LazyLock::new(|| serde_json::from_str(include_str!("../../../../shared/model-prices-data.json")).expect("the shipped prices"));
     &SHIPPED
-}
-
-/// The table written in that file: one `"key": [input,output,cacheRead],` a line.
-fn read_prices(source: &str) -> HashMap<String, [f64; 3]> {
-    let row = |line: &str| {
-        let (key, prices) = line.trim().strip_prefix('"')?.split_once("\": ")?;
-        let prices = serde_json::from_str(prices.trim_end_matches(',')).ok()?;
-        Some((key.to_owned(), prices))
-    };
-    source.lines().filter_map(row).collect()
 }
 
 /// The pattern written in the source: it compiles, or a test of this file says so.
@@ -398,7 +388,7 @@ mod tests {
 
     #[test]
     fn reads_every_price_of_the_shipped_file() {
-        let source = include_str!("../../../../shared/model-prices-data.ts");
+        let source = include_str!("../../../../shared/model-prices-data.json");
         let written = source.lines().filter(|line| line.starts_with("  \"")).count();
         assert!(written > 300);
         assert_eq!(model_prices().len(), written);

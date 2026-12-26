@@ -289,7 +289,7 @@ mod tests {
     }
 
     // not carried: holds agents that can be added as they are: an id of its own, a name that fits, a command that runs
-    // because: checks the data of shared/agent-catalog-data.ts, which the window does not have yet
+    // because: checks the data of shared/agent-catalog-data.json, which the window does not have yet
     // not carried: has the logos it says
     // because: checks the pictures of the page's public folder against that catalog
 

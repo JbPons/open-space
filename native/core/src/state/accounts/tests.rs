@@ -190,7 +190,7 @@ fn gives_each_own_command_an_id() {
 
 #[test]
 fn reads_every_agent_of_the_shipped_catalog() {
-    let written = include_str!("../../../../../shared/agent-catalog-data.ts").lines().filter(|line| line.starts_with("  {")).count();
+    let written = include_str!("../../../../../shared/agent-catalog-data.json").lines().filter(|line| line.starts_with("  {")).count();
     assert!(written > 20);
     assert_eq!(catalog().len(), written);
 }

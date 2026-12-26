@@ -3,7 +3,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { projectFolder } from '../../server/conversations.ts';
 
 const billing = (price: string, vat: number) => [
   'export interface Item {', '  price: number;', '  quantity: number;', '}', '',
@@ -50,7 +49,8 @@ export function seedChanges(root: string, cwd: string, session: string, everyKin
   write('billing.ts', billing('sum += item.price * item.quantity;', 0.2));
 
   // what Claude Code writes of each call: where the server finds the files a session wrote
-  const transcripts = projectFolder(cwd, path.join(root, 'home'));
+  // in the folder Claude Code names after the project's path, every character but letters and digits as "-"
+  const transcripts = path.join(root, 'home', '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(transcripts, { recursive: true });
   const calls = written.map((file) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: file } }] } }));
   writeFileSync(path.join(transcripts, `${session}.jsonl`), `${calls.join('\n')}\n`);

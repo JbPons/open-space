@@ -2,6 +2,8 @@
 //
 //   node native/tools/serve.ts [number of sessions] [--every-change]
 //
+// It runs the server of this checkout: npm run build and node scripts/server.ts app first.
+//
 // The first conversation has changed files; --every-change adds a binary one, one outside git and one too long.
 import { cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

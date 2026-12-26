@@ -28,12 +28,9 @@ pub struct CatalogAgent {
     pub logo: bool,
 }
 
-/// The agents of shared/agent-catalog-data.ts, read from that file so that there is one copy of them: one a line.
+/// The agents of shared/agent-catalog-data.json, read from that file so that there is one copy of them.
 pub fn catalog() -> &'static [CatalogAgent] {
-    static SHIPPED: LazyLock<Vec<CatalogAgent>> = LazyLock::new(|| {
-        let source = include_str!("../../../../../shared/agent-catalog-data.ts");
-        source.lines().filter_map(|line| serde_json::from_str(line.trim().trim_end_matches(',')).ok()).filter(|agent: &CatalogAgent| !agent.id.is_empty()).collect()
-    });
+    static SHIPPED: LazyLock<Vec<CatalogAgent>> = LazyLock::new(|| serde_json::from_str(include_str!("../../../../../shared/agent-catalog-data.json")).expect("the shipped catalog"));
     &SHIPPED
 }
 
