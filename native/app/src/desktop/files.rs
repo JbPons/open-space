@@ -78,7 +78,7 @@ fn kind_of(address: &str) -> Option<Kind> {
 const OWN: &str = if cfg!(windows) { "http://sent.localhost/file" } else { "sent://localhost/file" };
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
-/// The policy of a sent page, `PAGE_CSP` of server/http.ts: an origin of its own, the web and nothing of Atrium.
+/// The policy of a sent page, `page_csp` of server/src/web/http/served.rs: an origin of its own, the web and nothing of Atrium.
 const PAGE_POLICY: &str = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https:; frame-ancestors 'self'; base-uri 'none'";
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

@@ -7,7 +7,7 @@ use crate::protocol::DeviceScope;
 use crate::state::list::settings_index::SettingsSection::{self, About, Devices, General, Office, Usage};
 use crate::state::list::settings_index::*;
 
-/// What `deviceScope` (server/device-scope.ts) gives a linked phone with every permission but full access: of its
+/// What `device_scope` (server/src/devices/linked/device_scope.rs) gives a linked phone with every permission but full access: of its
 /// messages, those the settings ask about.
 fn everything() -> DeviceScope {
     let preferences = [

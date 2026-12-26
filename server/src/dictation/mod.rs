@@ -1,5 +1,5 @@
 //! What is dictated, heard on this computer: a model installed at the user's click (model.rs), and a process of its own
-//! that hears with it (desktop/dictation-host.mjs, sherpa-onnx inside), started when the microphone is opened and stopped
+//! that hears with it (native/package/dictation-host.mjs, sherpa-onnx inside), started when the microphone is opened and stopped
 //! once nobody talks.
 
 pub mod model;

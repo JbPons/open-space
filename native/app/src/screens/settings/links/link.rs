@@ -23,7 +23,7 @@ use crate::screens::settings::main;
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
-/// `MAX_LINK`, server/messages.ts: longer, the server drops it.
+/// `MAX_LINK`, server/src/web/messages/mod.rs: longer, the server drops it.
 const MAX_LINK: usize = 500;
 /// `MAX_MACHINES`, shared/machines.ts.
 const MAX_MACHINES: usize = 1;

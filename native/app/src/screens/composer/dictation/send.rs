@@ -11,7 +11,7 @@ use rune::Waker;
 use serde_json::Value;
 use ureq::Agent;
 
-/// Longer than the server gives its own model (server/dictation.ts): 60 s to start, 120 s to hear.
+/// Longer than the server gives its own model (server/src/dictation/mod.rs): 60 s to start, 120 s to hear.
 const HEARD: Duration = Duration::from_secs(200);
 const ANSWERED: Duration = Duration::from_secs(20);
 /// How often an install under way is looked at.

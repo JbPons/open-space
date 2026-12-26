@@ -330,7 +330,7 @@ partial!(Preferences {
 });
 
 impl Preferences {
-    /// What main starts the settings it added with (`DEFAULT_PREFERENCES`, server/settings.ts): what a screen takes for
+    /// What main starts the settings it added with (`default_preferences`, server/src/settings/preferences.rs): what a screen takes for
     /// those not said. `modSort` and the lists and maps have none: left out, they are empty.
     pub fn added_by_main() -> Self {
         Self {

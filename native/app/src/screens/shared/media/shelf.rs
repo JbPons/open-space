@@ -2,7 +2,7 @@
 //!
 //! The window fetches the file with its cookie; the web view only ever has this address, which serves that file and
 //! nothing else, under a name nobody can guess, until it is dropped. A page keeps the sandbox the server gives it
-//! (PAGE_CSP, server/http.ts): scripts of its own, and no way to Atrium.
+//! (`page_csp`, server/src/web/http/served.rs): scripts of its own, and no way to Atrium.
 
 use std::borrow::Cow;
 use std::hash::{BuildHasher, RandomState};
@@ -97,7 +97,7 @@ impl Drop for Shelf {
     }
 }
 
-/// The bytes a `Range` header asks for, as `serveRanges` reads it (server/http.ts); none for a whole file.
+/// The bytes a `Range` header asks for, as `ranges` reads it (server/src/web/http/served.rs); none for a whole file.
 fn range(asked: &str, size: usize) -> Option<Result<std::ops::Range<usize>, ()>> {
     let (from, to) = asked.trim().strip_prefix("bytes=")?.split_once('-')?;
     let number = |text: &str| if text.is_empty() { Some(None) } else { text.parse::<usize>().ok().map(Some) };

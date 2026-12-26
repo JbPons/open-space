@@ -40,7 +40,7 @@ const GRACE: Duration = Duration::from_secs(15);
 const CLOSING: Duration = Duration::from_secs(15);
 /// How long the login shell has to say its PATH.
 const SHELL_PATIENCE: Duration = Duration::from_secs(5);
-/// The port of the server, when `PORT` names none (server/config.ts).
+/// The port of the server, when `PORT` names none (server/src/base/config.rs).
 const PORT: u16 = 4848;
 
 /// The one this program runs, for those that have no `Atrium` at hand.
@@ -269,7 +269,7 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
     }
     let port = var("PORT").and_then(|port| port.to_str()?.parse().ok()).filter(|port| *port != 0).unwrap_or(PORT);
     let office = var("OFFICE_DIR").map(PathBuf::from);
-    // as the server reads it (server/config.ts), which starts in the home folder
+    // as the server reads it (server/src/base/config.rs), which starts in the home folder
     let data = office.as_deref().map_or_else(|| home.join(".open-space"), |folder| home.join(folder.strip_prefix("~").unwrap_or(folder)));
     // `own`: the laid out app, not a server named by the variables
     let plan = |program: PathBuf, vault: PathBuf, own: bool| Plan {
@@ -1238,7 +1238,7 @@ mod tests {
         let nowhere = Path::new("/nowhere/atrium-rune");
         // nothing says so: the window is for a test server, as before
         assert!(matches!(how(&[], nowhere), Ok(How::Pair)));
-        assert!(matches!(how(&[("ATRIUM_PAIR", "x"), ("ATRIUM_SERVER", "server/index.ts")], nowhere), Ok(How::Pair)));
+        assert!(matches!(how(&[("ATRIUM_PAIR", "x"), ("ATRIUM_SERVER", "server/target/debug/atrium-server")], nowhere), Ok(How::Pair)));
         for given in [&[("ATRIUM_SERVER", "s.ts")][..], &[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000")], &[("ATRIUM_SERVER", "s.ts"), ("OFFICE_DIR", "/x")]] {
             assert!(how(given, nowhere).is_err(), "{given:?} could be the everyday Atrium");
         }

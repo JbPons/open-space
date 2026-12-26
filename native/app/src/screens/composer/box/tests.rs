@@ -875,7 +875,7 @@ mod files {
         assert!(desk.said().contains(&(t().composer.attachments.too_many)(8.0)));
     }
 
-    /// The server closes the line on a message over 32 MB (maxPayload, server/http.ts).
+    /// The server closes the line on a message over 32 MB (`PAGE_MESSAGE`, server/src/web/http/upgrade.rs).
     #[test]
     fn eight_heavy_pictures_fit_in_one_message() {
         let folder = folder("eight");

@@ -32,7 +32,7 @@ const CLICK_SLOP: f32 = 4.0;
 const SIDE: f32 = 56.0;
 /// how far the proportions of two pictures may be from each other for them to be laid over
 const SAME_RATIO: f32 = 0.02;
-/// what a page says when Escape was pressed in it (ESCAPE_RELAY, server/http.ts), as `modview::bridge` hands it on
+/// what a page says when Escape was pressed in it (`ESCAPE_RELAY`, server/src/web/http/served.rs), as `modview::bridge` hands it on
 const ESCAPE: &str = "\"open-space:escape\"";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

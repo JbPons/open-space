@@ -29,7 +29,7 @@ use crate::screens::shared::media::{Kind, Original, Source, Viewed, open};
 use crate::theme::{Theme, sizes};
 use crate::{Atrium, icons};
 
-/// Files a message takes besides its pictures, as on the server (server/uploads.ts).
+/// Files a message takes besides its pictures, as on the server (server/src/files/guard/uploads.rs).
 pub(super) const MAX_FILES: usize = 10;
 /// How often an answer is looked for.
 const LOOK: Duration = Duration::from_millis(30);
@@ -356,7 +356,7 @@ fn picture(bytes: Arc<[u8]>, media: &str) -> Option<What> {
         let upload = ImageUpload { media_type: media.into(), data: STANDARD.encode(&bytes) };
         return Some(What::Picture { upload, bytes, image });
     };
-    // Eight of them, with the longest text, stay under the 32 MB the server takes in one message (server/http.ts).
+    // Eight of them, with the longest text, stay under the 32 MB the server takes in one message (server/src/web/http/upgrade.rs).
     // ponytail: no JPEG encoder at hand, where the page makes one of what is heavier: it is drawn smaller, still a PNG.
     // With one, a photo would keep its 1568 points.
     loop {
