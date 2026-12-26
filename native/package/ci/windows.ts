@@ -220,7 +220,7 @@ async function over() {
   writeFileSync(path.join(RESULTS, 'kept.json'), JSON.stringify(kept, null, 1));
   run(installer(path.join(ROOT, 'release', 'native', 'win')), ['--updated', '/S'], 5);
   const resources = path.join(app, 'resources');
-  const wrong = ['node.exe', 'port.mjs', path.join('app', 'server', 'index.js')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
+  const wrong = ['atrium-server.exe', 'dictation-host.mjs', path.join('dist', 'index.html')].filter((file) => !existsSync(path.join(resources, file))).map((file) => `resources/${file} is not there`);
   if (existsSync(path.join(resources, 'app.asar'))) wrong.push('resources/app.asar of the published app is still there');
   if (installFolder() !== app) wrong.push('the new app was installed elsewhere');
   fail([...wrong, ...losses(kept, userDataFolder(), OFFICE)]);
@@ -232,7 +232,7 @@ async function startAndStop() {
   await until('what the published app kept, carried over', 60, () => carried(newFolder()).length === 0);
   await sleep(5000);
   screen('new.png');
-  if (!runningFrom(app).includes('node.exe')) throw new Error('the server is not the one the app ships');
+  if (!runningFrom(app).includes('atrium-server.exe')) throw new Error('the server is not the one the app ships');
   await stop(app, false);
 }
 

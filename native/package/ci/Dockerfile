@@ -14,3 +14,5 @@ RUN rustup component add clippy rustfmt \
 FROM debian:bookworm-slim AS bare
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth openbox xdotool x11-utils imagemagick mesa-vulkan-drivers git procps \
   && useradd --create-home atrium
+# for the scripts of the checks and the stand-in agent, out of the PATH: the app is given no Node
+COPY --from=node /usr/local/bin/node /opt/tools/node

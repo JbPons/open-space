@@ -5,7 +5,7 @@ set -eu
 
 # chained with &&: `set -e` does not stop a function that `step` runs, and a pipe would hide the first tar's failure
 copy() {
-  tar -C /src --exclude=./.git --exclude=node_modules --exclude=./native/target --exclude=./release --exclude=./out --exclude=./dist -cf /tmp/sources.tar . &&
+  tar -C /src --exclude=./.git --exclude=node_modules --exclude=./native/target --exclude=./server/target --exclude=./release --exclude=./out --exclude=./dist -cf /tmp/sources.tar . &&
     tar -C /work -xf /tmp/sources.tar &&
     # some tests ask git about the folder they run in
     cd /work && git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm copy

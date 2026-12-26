@@ -76,7 +76,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # the words of the window are compared with what Node makes of src/i18n
+      # the words of the window are compared with what Node makes of src/i18n; its server tests build server/ and run it
       - run: npm ci --ignore-scripts
       - name: Rust
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt && rustup default 1.100.1
@@ -86,7 +86,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+            server/target
+          key: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
           restore-keys: native-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: node scripts/native.ts lint
       - run: node scripts/native.ts test

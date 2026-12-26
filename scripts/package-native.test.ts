@@ -1,12 +1,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { NODE_SUMS, NODE_VERSION, buildEnv, download, infoPlist, layOut, isCode, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
+import { buildEnv, infoPlist, layOut, isCode, mergeUpdates, missingVariables, devLayout, identity, options, publish } from './package-native.ts';
 
 const repository = path.join(import.meta.dirname, '..');
 
@@ -137,133 +134,71 @@ test('the program is built for the macOS the app asks for, and for a Windows wit
   assert.equal(buildEnv('linux', '9.0.0', {}).RUSTFLAGS, undefined);
 });
 
-test('each system has a pinned sum of the official Node', () => {
-  assert.match(NODE_VERSION, /^v24\.\d+\.\d+$/);
-  assert.deepEqual(Object.keys(NODE_SUMS).sort(), ['darwin-arm64.tar.gz', 'darwin-x64.tar.gz', 'linux-arm64.tar.gz', 'linux-x64.tar.gz', 'win-arm64.zip', 'win-x64.zip']);
-  for (const sum of Object.values(NODE_SUMS)) assert.match(sum, /^[0-9a-f]{64}$/);
-});
-
-/** A server that gives `body`, cut in the middle when asked. */
-async function serves(t: TestContext, body: string, cut = false): Promise<string> {
-  const server = createServer((_, response) => {
-    response.writeHead(200, { 'content-length': body.length });
-    if (cut) response.write(body.slice(0, body.length / 2), () => response.destroy());
-    else response.end(body);
-  });
-  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
-  t.after(() => server.close());
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/node.tar.gz`;
-}
-
-const sumOf = (text: string) => createHash('sha256').update(text).digest('hex');
-
-test('a download is kept only with the sum it was expected to have', async (t) => {
-  const file = path.join(folder(t), 'cache', 'node.tar.gz');
-  const body = 'made up node';
-  await assert.rejects(download(await serves(t, body), file, sumOf('something else')), /sum/);
-  assert.equal(existsSync(file), false);
-  await assert.rejects(download(await serves(t, body, true), file, sumOf(body)));
-  assert.equal(existsSync(file), false);
-  await download(await serves(t, body), file, sumOf(body));
-  assert.equal(readFileSync(file, 'utf8'), body);
-});
-
-test('what is already there is used again, unless it changed', async (t) => {
-  const file = path.join(folder(t), 'node.tar.gz');
-  writeFileSync(file, 'made up node');
-  // nothing listens there
-  await download('http://127.0.0.1:1/node.tar.gz', file, sumOf('made up node'));
-  await download(await serves(t, 'the right one'), file, sumOf('the right one'));
-  assert.equal(readFileSync(file, 'utf8'), 'the right one');
-});
-
-/** A repository as `npm run server:build` and `npm ci` leave it, with made up files. */
+/** A repository as the page's build and `npm ci` leave it, with made up files, and a server already built. */
 function built(root: string) {
-  for (const file of ['out/server/index.js', 'out/chunks/a.js', 'out/dist/index.html', 'out/codex-acp.mjs', 'out/codex-acp.LICENSE']) write(root, file);
-  write(root, 'package.json', '{"version":"9.0.0","type":"module"}');
-  write(root, 'native/package/port.mjs');
-  for (const file of ['serve-sim.LICENSE', 'sherpa-onnx.LICENSE']) write(root, `native/package/licenses/${file}`);
-  for (const file of ['out/server/simulator-host.js', 'out/server/dictation-host.js']) write(root, file);
+  for (const file of ['out/dist/index.html', 'atrium-server']) write(root, file);
+  for (const file of ['dist/index.js', 'LICENSE']) write(root, `node_modules/@agentclientprotocol/codex-acp/${file}`);
+  for (const file of ['simulator-host.mjs', 'dictation-host.mjs', 'licenses/serve-sim.LICENSE', 'licenses/sherpa-onnx.LICENSE']) write(root, `native/package/${file}`);
   for (const file of ['package.json', 'README.md', 'dist/middleware.js', 'dist/serve-sim.js', 'dist/native/serve-sim-native.node', 'dist/simduo/serve-sim-duo-hid']) write(root, `node_modules/serve-sim/${file}`);
   for (const file of ['package.json', 'wrapper.mjs', 'index.js', 'browser.js', 'lib/websocket.js']) write(root, `node_modules/ws/${file}`);
   for (const file of ['package.json', 'sherpa-onnx.js']) write(root, `node_modules/sherpa-onnx-node/${file}`);
   for (const engine of ['darwin-arm64', 'darwin-x64', 'win-x64', 'linux-x64']) write(root, `node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`);
-  const pty = 'node_modules/node-pty';
-  for (const file of ['package.json', 'LICENSE', 'lib/index.js', 'lib/index.js.map', 'lib/terminal.test.js', 'lib/worker/conoutSocketWorker.js']) write(root, `${pty}/${file}`);
-  for (const file of ['darwin-arm64/pty.node', 'darwin-arm64/spawn-helper', 'darwin-x64/pty.node', 'win32-x64/pty.node', 'win32-x64/pty.pdb']) write(root, `${pty}/prebuilds/${file}`);
-  write(root, `${pty}/build/Release/pty.node`);
+  // stands for the fetch of an engine npm left out: there is none to be had
+  write(root, 'scripts/speech-engines.mjs', 'process.exit(1);');
 }
 
-test('the files the app looks for are laid beside the program, and nothing of Electron', (t) => {
+test('the server and what it looks for are laid beside the program, and neither Node nor Electron', (t) => {
   const root = folder(t);
   built(root);
-  write(root, 'node-bin/node');
   const resources = path.join(root, 'stage', 'Resources');
-  layOut(root, resources, path.join(root, 'node-bin/node'), 'darwin', 'arm64');
+  layOut(root, resources, path.join(root, 'atrium-server'), 'darwin', 'arm64');
   assert.deepEqual(tree(resources), [
-    'app/chunks/a.js', 'app/codex-acp.LICENSE', 'app/codex-acp.mjs', 'app/dist/index.html',
-    'app/node_modules/node-pty/lib/index.js', 'app/node_modules/node-pty/lib/worker/conoutSocketWorker.js', 'app/node_modules/node-pty/package.json',
-    'app/node_modules/node-pty/prebuilds/darwin-arm64/pty.node', 'app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
-    'app/node_modules/serve-sim/dist/middleware.js', 'app/node_modules/serve-sim/dist/native/serve-sim-native.node',
-    'app/node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'app/node_modules/serve-sim/package.json',
-    'app/node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node',
-    'app/node_modules/sherpa-onnx-node/package.json', 'app/node_modules/sherpa-onnx-node/sherpa-onnx.js',
-    'app/node_modules/ws/index.js', 'app/node_modules/ws/lib/websocket.js', 'app/node_modules/ws/package.json', 'app/node_modules/ws/wrapper.mjs',
-    'app/package.json', 'app/server/dictation-host.js', 'app/server/index.js', 'app/server/simulator-host.js',
-    'licenses/serve-sim.LICENSE', 'licenses/sherpa-onnx.LICENSE', 'node', 'port.mjs',
+    'atrium-server', 'codex-acp.LICENSE', 'codex-acp.mjs', 'dictation-host.mjs', 'dist/index.html',
+    'node_modules/serve-sim/dist/middleware.js', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
+    'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/serve-sim/package.json',
+    'node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node',
+    'node_modules/sherpa-onnx-node/package.json', 'node_modules/sherpa-onnx-node/sherpa-onnx.js',
+    'node_modules/ws/index.js', 'node_modules/ws/lib/websocket.js', 'node_modules/ws/package.json', 'node_modules/ws/wrapper.mjs',
+    'serve-sim.LICENSE', 'sherpa-onnx.LICENSE', 'simulator-host.mjs',
   ].sort());
-  // a tarball may lose it, and nothing may be written in the app once it is signed
-  if (process.platform !== 'win32') assert.equal(statSync(path.join(resources, 'app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper')).mode & 0o111, 0o111);
+  // what was built may come from a file system that lost it
+  if (process.platform !== 'win32') assert.equal(statSync(path.join(resources, 'atrium-server')).mode & 0o111, 0o111);
 });
 
-test('on Windows the program is node.exe, and Linux ships the terminal it compiled', (t) => {
+test('only a Mac with Apple Silicon has the simulators, and each package has the dictation engine of its own system and chip', (t) => {
   const root = folder(t);
   built(root);
-  write(root, 'node.exe');
-  layOut(root, path.join(root, 'win'), path.join(root, 'node.exe'), 'win32', 'x64');
-  assert.ok(existsSync(path.join(root, 'win/node.exe')));
-  assert.deepEqual(tree(path.join(root, 'win/app/node_modules/node-pty/prebuilds')), ['win32-x64/pty.node']);
-  layOut(root, path.join(root, 'linux'), path.join(root, 'node.exe'), 'linux', 'x64');
-  assert.ok(existsSync(path.join(root, 'linux/app/node_modules/node-pty/build/Release/pty.node')));
-  assert.equal(existsSync(path.join(root, 'linux/app/node_modules/node-pty/prebuilds')), false);
-});
-
-test('only the Mac has the simulators, and each package has the dictation engine of its own system and chip', (t) => {
-  const root = folder(t);
-  built(root);
-  write(root, 'node.exe');
-  for (const [platform, engine] of [['win32', 'win-x64'], ['linux', 'linux-x64']]) {
+  write(root, 'atrium-server.exe');
+  for (const [platform, engine, program] of [['win32', 'win-x64', 'atrium-server.exe'], ['linux', 'linux-x64', 'atrium-server'], ['darwin', 'darwin-x64', 'atrium-server']]) {
     const resources = path.join(root, platform);
-    layOut(root, resources, path.join(root, 'node.exe'), platform, 'x64');
+    layOut(root, resources, path.join(root, program), platform, 'x64');
     const laid = tree(resources);
+    assert.ok(laid.includes(program), platform);
     assert.deepEqual(laid.filter((file) => /serve-sim|node_modules\/ws\/|simulator-host/.test(file)), [], platform);
-    assert.deepEqual(laid.filter((file) => /sherpa-onnx-(darwin|win|linux)/.test(file)), [`app/node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`]);
-    assert.ok(laid.includes('app/server/dictation-host.js'));
-    assert.ok(laid.includes('licenses/sherpa-onnx.LICENSE'));
+    assert.deepEqual(laid.filter((file) => /sherpa-onnx-(darwin|win|linux)/.test(file)), [`node_modules/sherpa-onnx-${engine}/sherpa-onnx.node`]);
+    assert.ok(laid.includes('dictation-host.mjs'));
   }
 });
 
 test('a build with no dictation engine for its system and chip is refused', (t) => {
   const root = folder(t);
   built(root);
-  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'package.json'), 'linux', 'arm64'), /node-pty|sherpa-onnx-linux-arm64/);
-  write(root, 'node_modules/node-pty/prebuilds/win32-arm64/pty.node');
-  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'package.json'), 'win32', 'arm64'), /sherpa-onnx-win-arm64/);
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'arm64'), /speech engine of linux-arm64/);
 });
 
-test('the server is built with the processes of the simulators and the dictation, their modules left outside', async () => {
-  const { default: config } = await import('../vite.server.config.ts');
-  const { rollupOptions } = config.build!;
-  assert.deepEqual(Object.keys(rollupOptions!.input as object).sort(), ['server/dictation-host', 'server/index', 'server/simulator-host']);
-  assert.deepEqual(config.ssr!.external, ['node-pty', 'serve-sim/middleware', 'sherpa-onnx-node']);
+test('a build without the built page is refused', (t) => {
+  const root = folder(t);
+  built(root);
+  rmSync(path.join(root, 'out/dist'), { recursive: true });
+  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'atrium-server'), 'linux', 'x64'), /dist/);
 });
 
-test('what the system runs inside the app is signed, the helpers of the foldable included', () => {
-  const resources = ['node', 'app/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper', 'app/node_modules/serve-sim/dist/native/serve-sim-native.node',
-    'app/node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'app/node_modules/serve-sim/dist/simduo/serve-sim-duo-render',
-    'app/node_modules/sherpa-onnx-darwin-x64/libonnxruntime.dylib'];
+test('what the system runs inside the app is signed, the server and the helpers of the foldable included', () => {
+  const resources = ['atrium-server', 'node_modules/serve-sim/dist/native/serve-sim-native.node',
+    'node_modules/serve-sim/dist/simduo/serve-sim-duo-hid', 'node_modules/serve-sim/dist/simduo/serve-sim-duo-render',
+    'node_modules/sherpa-onnx-darwin-x64/libonnxruntime.dylib'];
   assert.deepEqual(resources.filter(isCode), resources);
-  assert.deepEqual(['app/node_modules/serve-sim/dist/middleware.js', 'port.mjs', 'app/server/dictation-host.js'].filter(isCode), []);
+  assert.deepEqual(['node_modules/serve-sim/dist/middleware.js', 'codex-acp.mjs', 'dictation-host.mjs', 'dist/index.html'].filter(isCode), []);
 });
 
 test('the Rust steps of the Mac are in its own workflow, the others keep Linux and Windows', () => {
@@ -274,12 +209,6 @@ test('the Rust steps of the Mac are in its own workflow, the others keep Linux a
     assert.ok(others.includes(step), step);
   }
   assert.doesNotMatch(others, /macos/);
-});
-
-test('a build with no terminal for its system is refused', (t) => {
-  const root = folder(t);
-  built(root);
-  assert.throws(() => layOut(root, path.join(root, 'stage'), path.join(root, 'package.json'), 'win32', 'arm64'), /node-pty.*win32-arm64/);
 });
 
 /** Runs `publish` with a stand-in `gh` that records what it is asked. */
@@ -320,7 +249,7 @@ test('the app commands make the native app, under the names they had', () => {
   assert.deepEqual(Object.keys(scripts).filter((name) => name.startsWith('native:')), []);
 });
 
-test('Electron is neither asked for nor installed', () => {
+test('Electron is neither asked for nor installed, nor is a Node downloaded', () => {
   const { main, dependencies, devDependencies } = manifest('package.json');
   assert.equal(main, undefined);
   const installed = Object.keys(manifest('package-lock.json').packages);
@@ -338,7 +267,7 @@ test('the packager is told the version it can no longer read from an installed E
 
 test('what the packages are made with is in native/package', () => {
   // electron-builder picks installer.nsh there by its name: missing, the installer is made without it and says nothing
-  for (const file of ['icon.png', 'icon.ico', 'installer.nsh', 'entitlements.mac.plist', 'node.entitlements.plist', 'node.entitlements.adhoc.plist']) {
+  for (const file of ['icon.png', 'icon.ico', 'installer.nsh', 'entitlements.mac.plist']) {
     assert.ok(existsSync(path.join(repository, 'native', 'package', file)), file);
   }
 });

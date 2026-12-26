@@ -22,21 +22,31 @@ wait_for() {
   done
 }
 
+# no Node is in the package, nor on the PATH of the app: this one only drives the check
+node=/opt/tools/node
+
 listens() {
-  /opt/Atrium/resources/node -e "require('net').connect(4848, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+  "$node" -e "require('net').connect(4848, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
 }
 
 gone() {
-  ! kill -0 "$app" 2>/dev/null && ! pgrep -f resources/app/server && ! listens
+  ! kill -0 "$app" 2>/dev/null && ! pgrep -f resources/atrium-server && ! listens
 }
 
+packaged=$(find /opt/Atrium \( -name node -o -name node.exe -o -name electron \) -type f)
+[ -z "$packaged" ] || fail "the package holds $packaged"
+! command -v node >/dev/null || fail "there is a Node on the PATH: nothing would show that the app needs none"
+
 data=$(mktemp -d)
-/opt/Atrium/resources/node --input-type=module -e "import { seed } from '/src/scripts/bench/seed.ts'; seed('$data', 130);"
+"$node" --input-type=module -e "import { seed } from '/src/scripts/bench/seed.ts'; seed('$data', 130);"
 export HOME="$data/home" OFFICE_DIR="$data/office" OFFICE_ROOTS="$data/work" XDG_CONFIG_HOME="$data/home/.config"
 # as a desktop session gives it
 export XDG_RUNTIME_DIR="$data/runtime"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
-export CLAUDE_BIN=/src/scripts/bench/fake-claude.ts PATH="/opt/Atrium/resources:$PATH" DISPLAY=:99
+# the stand-in agent is a script of Node: started by the full name of the one that drives the check
+printf '#!/bin/sh\nexec %s /src/scripts/bench/fake-claude.ts "$@"\n' "$node" >"$data/claude"
+chmod +x "$data/claude"
+export CLAUDE_BIN="$data/claude" DISPLAY=:99
 # a fixed place, so that the clicks below fall where they are meant: the app reads it because it is installed
 mkdir -p "$XDG_CONFIG_HOME/Atrium"
 echo '{"x":0,"y":0,"width":1400,"height":860,"maximized":false}' >"$XDG_CONFIG_HOME/Atrium/window.json"
@@ -54,6 +64,7 @@ start() {
   atrium >"/results/$1.log" 2>&1 &
   app=$!
   wait_for 60 "the server of the app" listens
+  pgrep -f resources/atrium-server >/dev/null || fail "what listens is not the server of the package"
   from=$(date +%s)
   wait_for 120 "the window" xdotool search --onlyvisible --class atrium
   echo "$1: the window is there $(($(date +%s) - from)) s after its server"
@@ -107,7 +118,7 @@ closed() {
 
 # kept <true|false>: the size of the window when it is not maximized, and whether it is, saved for the next start
 kept() {
-  /opt/Atrium/resources/node -e "
+  "$node" -e "
     const { width, height, maximized } = JSON.parse(require('fs').readFileSync('$XDG_CONFIG_HOME/Atrium/window.json', 'utf8'));
     process.exit('WIDTH=' + width + ' HEIGHT=' + height + ' ' + maximized === '$(echo $first) $1' ? 0 : 1)"
 }

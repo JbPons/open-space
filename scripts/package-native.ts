@@ -1,9 +1,8 @@
 // The packages of the app: the same zip, dmg, NSIS installer, block maps and latest*.yml as the Electron releases had,
-// and an AppImage and a deb for Linux. This script lays the program out with what it starts (Node from its official
-// build, port.mjs, the server's bundle, node-pty, the dictation's engine, the simulators' modules on macOS, codex-acp, the
-// page for phones, the licences), signs it, and has
+// and an AppImage and a deb for Linux. This script lays the program out with the server it starts and what that looks
+// for beside itself (scripts/server.ts, `layBeside`) and the licences, signs it, and has
 // `electron-builder --prepackaged` pack that folder. electron-builder signs and edits nothing in that mode, so the
-// signature, the notarisation and the Windows icon are done here first.
+// signature, the notarisation and the Windows icon are done here first. No Node is shipped.
 //
 //   node scripts/package-native.ts dev|app|release|publish [--mac|--win|--linux] [--x64|--arm64] [--headless-tools]
 //
@@ -12,13 +11,13 @@
 // --headless-tools (dev and app) keeps Rune's --shot and --tree in the program, to look at it without a window. What
 // is packed comes out in release/native/.
 //
-// macOS is built on macOS, Linux on Linux (node-pty is compiled there). Windows is built on Windows, or elsewhere with
-// cargo-xwin. The Rust target of each must be installed (rustup target add).
+// macOS is built on macOS, Linux on Linux (the window is linked with its system's libraries). Windows is built on
+// Windows, or elsewhere with cargo-xwin. The Rust target of each must be installed (rustup target add).
 import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildHere, buildProgram, layBeside } from './server.ts';
 
 export type System = 'mac' | 'win' | 'linux';
 export type Arch = 'x64' | 'arm64';
@@ -32,20 +31,9 @@ const PACKAGE = path.join(ROOT, 'native', 'package');
 /** appId of electron-builder.yml: the update checks the signature against it, the system keeps what was allowed */
 const APP_ID = 'io.github.fantomiald.open-space';
 const REPOSITORY = 'Fantomiald/open-space';
-/** Node 24 needs macOS 13.5 (Darwin 22.6): latest-mac.yml says so, and an older Mac keeps the app it has */
+/** the oldest macOS the app runs on (Darwin 22.6): latest-mac.yml says so, and an older Mac keeps the app it has */
 const MACOS = '13.5';
 const DARWIN = '22.6.0';
-
-export const NODE_VERSION = 'v24.24.0';
-/** from https://nodejs.org/dist/<version>/SHASUMS256.txt: written here, so that a download is not checked against itself */
-export const NODE_SUMS: Record<string, string> = {
-  'darwin-arm64.tar.gz': 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14',
-  'darwin-x64.tar.gz': '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272',
-  'linux-arm64.tar.gz': 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',
-  'linux-x64.tar.gz': 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
-  'win-arm64.zip': 'e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f',
-  'win-x64.zip': '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc',
-};
 
 const SYSTEMS: Record<string, System> = { darwin: 'mac', win32: 'win', linux: 'linux' };
 const PLATFORMS = { mac: 'darwin', win: 'win32', linux: 'linux' } as const;
@@ -85,7 +73,7 @@ export function options(args: string[], platform: string, arch: string): Options
 
 function archsOf(system: System, mode: Mode, chosen: Arch | undefined, host: string): Arch[] {
   if (chosen) {
-    if (system === 'linux' && chosen !== host) throw new Error('The Linux app is built on the chip it is for: node-pty is compiled there.');
+    if (system === 'linux' && chosen !== host) throw new Error('The Linux app is built on the chip it is for.');
     return [chosen];
   }
   const released = mode === 'release' || mode === 'publish';
@@ -178,77 +166,14 @@ ${entries.join('\n')}
 `;
 }
 
-const sumOf = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+/** The page as the app ships it: in out/, so that the dist/ a running `npm start` serves is left alone. */
+const PAGES = path.join('out', 'dist');
 
-/** `url` in `file`, kept only when it has the expected sum. What is there with that sum is not fetched again. */
-export async function download(url: string, file: string, sha256: string): Promise<void> {
-  if (existsSync(file) && sumOf(file) === sha256) return;
-  rmSync(file, { force: true });
-  // a server that stops answering does not hold the build for ever
-  const answer = await fetch(url, { signal: AbortSignal.timeout(10 * 60_000) });
-  if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
-  const body = Buffer.from(await answer.arrayBuffer());
-  const got = createHash('sha256').update(body).digest('hex');
-  if (got !== sha256) throw new Error(`The sum of ${url} is ${got}, not ${sha256}: it is not used.`);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(`${file}.part`, body);
-  renameSync(`${file}.part`, file);
-}
-
-/** node-pty as the app ships it: its JavaScript, and the terminal of one system. */
-function layTerminal(root: string, app: string, platform: string, arch: string) {
-  const from = path.join(root, 'node_modules', 'node-pty');
-  const to = path.join(app, 'node_modules', 'node-pty');
-  // Linux has no prebuilt terminal: npm compiled it here
-  const binaries = platform === 'linux' ? path.join('build', 'Release', 'pty.node') : path.join('prebuilds', `${platform}-${arch}`);
-  if (!existsSync(path.join(from, binaries))) throw new Error(`node-pty has no terminal for ${platform}-${arch} (${path.join(from, binaries)}).`);
-  cpSync(path.join(from, 'package.json'), path.join(to, 'package.json'));
-  cpSync(path.join(from, 'lib'), path.join(to, 'lib'), { recursive: true, filter: (file) => !/\.(map|test\.js)$/.test(file) });
-  cpSync(path.join(from, binaries), path.join(to, binaries), { recursive: true, filter: (file) => !file.endsWith('.pdb') });
-  const helper = path.join(to, binaries, 'spawn-helper');
-  if (existsSync(helper)) chmodSync(helper, 0o755);
-}
-
-/** serve-sim's middleware, its native module and the two programs of its foldable, and the ws it asks for: what
- *  server/simulator-host.js imports. The rest of serve-sim is its own page and command line. */
-const SIMULATORS = {
-  'serve-sim': ['package.json', 'dist/middleware.js', 'dist/native', 'dist/simduo'],
-  ws: ['package.json', 'wrapper.mjs', 'index.js', 'lib'],
-};
-
-/** The simulators, which only a Mac has. */
-function laySimulators(root: string, app: string) {
-  for (const [name, files] of Object.entries(SIMULATORS)) {
-    for (const file of files) cpSync(path.join(root, 'node_modules', name, file), path.join(app, 'node_modules', name, file), { recursive: true });
-  }
-}
-
-/** What server/dictation-host.js imports, with the engine of one system and chip (scripts/speech-engines.mjs). */
-function layDictation(root: string, app: string, platform: string, arch: string) {
-  const engine = `sherpa-onnx-${platform === 'win32' ? 'win' : platform}-${arch}`;
-  if (!existsSync(path.join(root, 'node_modules', engine))) throw new Error(`The dictation has no engine for ${platform}-${arch}: ${engine} is not installed (npm ci).`);
-  for (const name of ['sherpa-onnx-node', engine]) cpSync(path.join(root, 'node_modules', name), path.join(app, 'node_modules', name), { recursive: true });
-}
-
-/** What the program looks for beside itself (native/app/src/desktop/server.rs), in `resources`. */
-export function layOut(root: string, resources: string, node: string, platform: string, arch: string): void {
+/** What the program looks for beside itself (native/app/src/desktop/server.rs), in `resources`: the server built for
+ *  this system, and what the server looks for beside itself. */
+export function layOut(root: string, resources: string, server: string, platform: string, arch: string): void {
   rmSync(resources, { recursive: true, force: true });
-  const app = path.join(resources, 'app');
-  mkdirSync(app, { recursive: true });
-  const program = path.join(resources, platform === 'win32' ? 'node.exe' : 'node');
-  cpSync(node, program);
-  chmodSync(program, 0o755);
-  cpSync(path.join(root, 'native', 'package', 'port.mjs'), path.join(resources, 'port.mjs'));
-  // the server's bundle, the page and codex-acp (npm run server:build)
-  const mac = platform === 'darwin';
-  cpSync(path.join(root, 'out'), app, { recursive: true, filter: (file) => mac || path.basename(file) !== 'simulator-host.js' });
-  cpSync(path.join(root, 'package.json'), path.join(app, 'package.json'));
-  layTerminal(root, app, platform, arch);
-  layDictation(root, app, platform, arch);
-  if (mac) laySimulators(root, app);
-  for (const licence of ['sherpa-onnx.LICENSE', ...(mac ? ['serve-sim.LICENSE'] : [])]) {
-    cpSync(path.join(root, 'native', 'package', 'licenses', licence), path.join(resources, 'licenses', licence));
-  }
+  layBeside(resources, server, path.join(root, PAGES), `${platform}-${arch}`, root);
 }
 
 export type Gh = (args: string[]) => { status: number | null; stdout: string };
@@ -287,28 +212,6 @@ function run(program: string, args: string[], extra: SpawnSyncOptions = {}): str
 
 const said = (program: string, args: string[]) => run(program, args, { stdio: ['ignore', 'pipe', 'inherit'] });
 
-/** npm by the path npm itself gives its scripts: `npm.cmd` needs a shell on Windows. */
-function npm(args: string[]) {
-  if (process.env.npm_execpath) run(process.execPath, [process.env.npm_execpath, ...args]);
-  else run('npm', args, { shell: process.platform === 'win32' });
-}
-
-/** The official Node of one system, checked: its program and its licence, in `folder`. */
-async function officialNode(system: System, arch: Arch, folder: string): Promise<{ program: string; licence: string }> {
-  const key = `${system === 'mac' ? 'darwin' : system}-${arch}`;
-  const kind = `${key}.${system === 'win' ? 'zip' : 'tar.gz'}`;
-  const archive = path.join(ROOT, 'node_modules', '.cache', 'atrium-node', `node-${NODE_VERSION}-${kind}`);
-  await download(`https://nodejs.org/dist/${NODE_VERSION}/${path.basename(archive)}`, archive, NODE_SUMS[kind]);
-  const top = `node-${NODE_VERSION}-${key}`;
-  const program = system === 'win' ? `${top}/node.exe` : `${top}/bin/node`;
-  mkdirSync(folder, { recursive: true });
-  // the tar of Windows itself reads a zip and a drive letter; the one of Git does neither
-  const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? String.raw`C:\Windows`, 'System32', 'tar.exe') : 'tar';
-  if (system === 'win' && process.platform === 'linux') run('/usr/bin/unzip', ['-oq', archive, program, `${top}/LICENSE`, '-d', folder]);
-  else run(tar, ['-xf', archive, '-C', folder, program, `${top}/LICENSE`]);
-  return { program: path.join(folder, program), licence: path.join(folder, top, 'LICENSE') };
-}
-
 export function buildEnv(system: System, version: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const built: NodeJS.ProcessEnv = { ...env, ATRIUM_VERSION: version };
   // Rust's own minimum, 10.12, has the Intel program look for Swift libraries with no path to them: it does not start
@@ -331,9 +234,10 @@ function compile(system: System, arch: Arch, version: string, headlessTools: boo
   return path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'), triple, 'release');
 }
 
-/** The licences of what the package carries beside what `app/` holds. */
-function notices(resources: string, nodeLicence: string) {
+/** The licences of what the package carries beyond those laid with the server. */
+function notices(resources: string) {
   const folder = path.join(resources, 'licenses');
+  mkdirSync(folder, { recursive: true });
   const metadata = said(process.env.CARGO || 'cargo', ['metadata', '--format-version', '1', '--locked', '--manifest-path', path.join(ROOT, 'native', 'Cargo.toml')]);
   const rune = (JSON.parse(metadata) as { packages: { name: string; manifest_path: string }[] }).packages.find((each) => each.name === 'rune');
   let runeRoot = path.dirname(rune?.manifest_path ?? ROOT);
@@ -347,8 +251,6 @@ function notices(resources: string, nodeLicence: string) {
     'fonts-OFL.txt': path.join(ROOT, 'native', 'app', 'assets', 'fonts', 'OFL.txt'),
     'icons-Lucide.txt': path.join(ROOT, 'native', 'app', 'assets', 'icons', 'LICENSE'),
     'Rune-THIRD_PARTY_NOTICES.md': path.join(runeRoot, 'THIRD_PARTY_NOTICES.md'),
-    'Node.txt': nodeLicence,
-    'node-pty.txt': path.join(ROOT, 'node_modules', 'node-pty', 'LICENSE'),
   };
   for (const name of readdirSync(runeRoot)) if (/^LICEN[CS]E/.test(name)) files[`Rune-${name}`] = path.join(runeRoot, name);
   for (const [name, file] of Object.entries(files)) cpSync(file, path.join(folder, name));
@@ -379,7 +281,7 @@ export function identity(mode: Mode): string {
 }
 
 /** What macOS wants signed among the files laid in the app: the programs and the libraries. */
-export const isCode = (file: string) => /(^node|\.node|\.dylib|spawn-helper|serve-sim-duo-(hid|render))$/.test(file);
+export const isCode = (file: string) => /(^atrium-server|\.node|\.dylib|serve-sim-duo-(hid|render))$/.test(file);
 
 /** Signs what runs inside the app, then the app: macOS wants them from the inside out. */
 function sign(bundle: string, by: string) {
@@ -387,9 +289,9 @@ function sign(bundle: string, by: string) {
   const common = ['--force', '--sign', by, '--options', 'runtime', by === '-' ? '--timestamp=none' : '--timestamp'];
   const inside = readdirSync(resources, { recursive: true, encoding: 'utf8' }).filter(isCode);
   for (const file of inside) {
-    // an ad hoc signature has no team to check a library against
-    const entitlements = file === 'node' ? ['--identifier', `${APP_ID}.node`, '--entitlements', path.join(PACKAGE, by === '-' ? 'node.entitlements.adhoc.plist' : 'node.entitlements.plist')] : [];
-    run('/usr/bin/codesign', [...common, ...entitlements, path.join(resources, file)]);
+    // the server asks the system for what the app does, and the app checks who signed it before it hands it a key
+    const own = file === 'atrium-server' ? ['--identifier', `${APP_ID}.server`, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist')] : [];
+    run('/usr/bin/codesign', [...common, ...own, path.join(resources, file)]);
   }
   run('/usr/bin/codesign', [...common, '--entitlements', path.join(PACKAGE, 'entitlements.mac.plist'), bundle]);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
@@ -476,10 +378,11 @@ function osslsigncode(temporary: string, certificate: string, password: string, 
   return done;
 }
 
-/** The app run from the sources, until it is quit: a debug build, the server and the page as packed, nothing signed. It
- *  joins the Atrium already on the port, else starts its own, as the installed app does. */
-async function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: boolean) {
-  const node = await officialNode(system, arch, path.join(OUT, 'dev-node'));
+/** The app run from the sources, until it is quit: a debug build of the window and of the server, the page as packed,
+ *  nothing signed. It joins the Atrium already on the port, else starts its own, as the installed app does. */
+function dev({ system, arch }: { system: System; arch: Arch }, headlessTools: boolean) {
+  const server = buildHere();
+  if (typeof server !== 'string') throw new Error('the server could not be built');
   const target = path.resolve(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'));
   const env = system === 'mac' ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS } : process.env;
   const features = headlessTools ? ['--features', 'tooling'] : [];
@@ -488,7 +391,7 @@ async function dev({ system, arch }: { system: System; arch: Arch }, headlessToo
   const { program, resources } = devLayout(target, PLATFORMS[system]);
   // removed, not written over: macOS kills a program whose file changed under its signature
   rmSync(path.join(target, 'dev-app'), { recursive: true, force: true });
-  layOut(ROOT, resources, node.program, PLATFORMS[system], arch);
+  layOut(ROOT, resources, server, PLATFORMS[system], arch);
   mkdirSync(path.dirname(program), { recursive: true });
   cpSync(path.join(target, 'debug', path.basename(program)), program);
   if (system === 'linux') cpSync(path.join(target, 'debug', 'atrium-webview'), path.join(path.dirname(program), 'atrium-webview'));
@@ -497,12 +400,12 @@ async function dev({ system, arch }: { system: System; arch: Arch }, headlessToo
 
 /** The folder electron-builder packs, ready and signed. */
 async function assemble(system: System, arch: Arch, options: Options, version: string, work: string): Promise<string> {
-  const node = await officialNode(system, arch, path.join(work, 'node'));
+  const server = buildProgram(`${PLATFORMS[system]}-${arch}`);
   const built = compile(system, arch, version, options.headlessTools ?? false);
   const folder = path.join(work, system === 'mac' ? 'Atrium.app' : `${system}-unpacked`);
   const resources = system === 'mac' ? path.join(folder, 'Contents', 'Resources') : path.join(folder, 'resources');
-  layOut(ROOT, resources, node.program, PLATFORMS[system], arch);
-  notices(resources, node.licence);
+  layOut(ROOT, resources, server, PLATFORMS[system], arch);
+  notices(resources);
   if (system === 'mac') {
     const contents = path.join(folder, 'Contents');
     cpSync(path.join(built, 'atrium-rune'), path.join(contents, 'MacOS', 'Atrium'));
@@ -515,6 +418,7 @@ async function assemble(system: System, arch: Arch, options: Options, version: s
     const exe = path.join(folder, 'Atrium.exe');
     cpSync(path.join(built, 'atrium-rune.exe'), exe);
     await dress(exe, version, options.mode !== 'app');
+    if (options.mode !== 'app' && process.env.WIN_CSC_LINK) signWindows(path.join(resources, 'atrium-server.exe'));
   } else {
     cpSync(path.join(built, 'atrium-rune'), path.join(folder, 'atrium'));
     // the mods' pages are drawn by a program of its own, looked for beside the first
@@ -554,8 +458,7 @@ async function main(args: string[]) {
   if (systems.includes('mac')) identity(asked.mode);
   if (asked.mode === 'publish') said('gh', ['--version']);
   const { version } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
-  if (process.platform === 'linux' && !existsSync(path.join(ROOT, 'node_modules', 'node-pty', 'build', 'Release', 'pty.node'))) npm(['rebuild', 'node-pty']);
-  npm(['run', 'server:build']);
+  run(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', PAGES, '--emptyOutDir', '--logLevel', 'warn']);
   if (asked.mode === 'dev') return dev(asked.builds[0], asked.headlessTools ?? false);
   const files: string[] = [];
   for (const system of systems) {
