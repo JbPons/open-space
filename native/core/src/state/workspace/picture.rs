@@ -460,7 +460,7 @@ mod tests {
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 248,
         207, 0, 4, 255, 1, 7, 0, 1, 255, 61, 125, 140, 73, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
-    const JPEG: &[u8] = include_bytes!("picture_test.jpg");
+    const JPEG: &[u8] = include_bytes!("eight_by_eight.jpg");
 
     fn browser() -> Source {
         Source::Browser { session: "ab-1".into(), lane: 2 }

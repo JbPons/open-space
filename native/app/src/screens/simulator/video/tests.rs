@@ -7,7 +7,7 @@ use super::mac::Screen;
 
 /// A device of 128 × 256 whose screen has four quarters, a red and a green over a blue and a grey, then the same once turned,
 /// 256 × 128: for each, how to decode it, a whole frame and two told from the one before. Made with ffmpeg.
-const RECORDED: &[u8] = include_bytes!("recorded_test.bin");
+const RECORDED: &[u8] = include_bytes!("four_quarters_h264.bin");
 
 /// The envelopes of the recording, their tag first.
 fn recorded() -> Vec<&'static [u8]> {

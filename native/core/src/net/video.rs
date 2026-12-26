@@ -238,7 +238,7 @@ mod tests {
     use std::sync::mpsc::{Receiver, Sender, channel};
 
     const AVCC: &[u8] = &[1, 0x64, 0, 0x33];
-    const JPEG: &[u8] = include_bytes!("../state/workspace/picture_test.jpg");
+    const JPEG: &[u8] = include_bytes!("../state/workspace/eight_by_eight.jpg");
     const QUICK: Times = Times { again: Duration::from_millis(20), first: Duration::from_millis(300) };
     /// Nothing is said in the time a start takes.
     const QUIET: Duration = Duration::from_millis(500);
@@ -460,7 +460,4 @@ mod tests {
         assert!(heard.len() < 40, "{} were decoded", heard.len());
         assert_eq!(fake.asked.try_iter().count(), 2);
     }
-
-    // not carried: leaves to its page what to do when it is told to be too slow
-    // because: the server only says so to a linked phone that lets it choose the quality; this window always has the sharp one
 }
