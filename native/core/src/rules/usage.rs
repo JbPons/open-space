@@ -72,7 +72,8 @@ const PRICES: &[(&str, Price)] = &[
 /// The list prices Atrium ships for the models it has none of its own for, by model key: input, output, cache read. Read
 /// from the file scripts/update-model-prices.ts writes, so that there is one copy of them.
 pub fn model_prices() -> &'static HashMap<String, [f64; 3]> {
-    static SHIPPED: LazyLock<HashMap<String, [f64; 3]>> = LazyLock::new(|| serde_json::from_str(include_str!("../../../../shared/model-prices-data.json")).expect("the shipped prices"));
+    static SHIPPED: LazyLock<HashMap<String, [f64; 3]>> =
+        LazyLock::new(|| serde_json::from_str(include_str!("../../../../shared/model-prices-data.json")).expect("the shipped prices"));
     &SHIPPED
 }
 

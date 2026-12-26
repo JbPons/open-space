@@ -49,7 +49,8 @@ fn checked(run: impl Fn(&[&OsStr]) -> (bool, String), bundle: &Path, program: &P
         return false;
     }
     // "not set" for an ad hoc signature
-    let team = field(bundle.as_os_str(), "--verbose=2", "TeamIdentifier=").filter(|team| !team.is_empty() && team.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()));
+    let team =
+        field(bundle.as_os_str(), "--verbose=2", "TeamIdentifier=").filter(|team| !team.is_empty() && team.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()));
     team.is_none_or(|team| {
         let wanted = format!("-R=anchor apple generic and certificate leaf[subject.OU] = \"{team}\"");
         agrees(&["--verify".as_ref(), wanted.as_ref(), pid])

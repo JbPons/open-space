@@ -745,7 +745,8 @@ mod tests {
         // `node --version` for the one who looks for it, then the host script, which says where it listens
         std::fs::write(&node, "#!/bin/sh\n[ \"$1\" = --version ] && { echo v22.0.0; exit 0; }\necho '{\"address\":\"http://127.0.0.1:1/made-up\"}'\nread -r _\n").unwrap();
         std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let env = Environment::from([("OFFICE_DIR".to_owned(), folder.path().to_string_lossy().into_owned()), ("PATH".to_owned(), format!("{}:/usr/bin:/bin", folder.path().display()))]);
+        let env =
+            Environment::from([("OFFICE_DIR".to_owned(), folder.path().to_string_lossy().into_owned()), ("PATH".to_owned(), format!("{}:/usr/bin:/bin", folder.path().display()))]);
         tokio::task::LocalSet::new()
             .run_until(async {
                 let (app_port, _events) = AppPort::new(std::io::empty(), std::io::sink());

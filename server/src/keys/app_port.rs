@@ -60,18 +60,10 @@ pub enum AppMessage {
 #[derive(Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 enum AppNews {
-    Update {
-        update: AppUpdate,
-    },
+    Update { update: AppUpdate },
     Shutdown,
-    Sealed {
-        id: u64,
-        sealed: Option<String>,
-    },
-    Opened {
-        id: u64,
-        texts: Vec<Option<Secret>>,
-    },
+    Sealed { id: u64, sealed: Option<String> },
+    Opened { id: u64, texts: Vec<Option<Secret>> },
 }
 
 /// What the app says that the server acts on.

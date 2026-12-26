@@ -376,7 +376,11 @@ fn open_log(data: &Path) -> std::io::Result<std::fs::File> {
 /// What the server asks of the window.
 #[derive(Debug, PartialEq)]
 enum Ask {
-    Notify { title: String, body: String, session_id: String },
+    Notify {
+        title: String,
+        body: String,
+        session_id: String,
+    },
     Restart,
     Check,
     /// a server was given no value of the vault: said once
@@ -686,7 +690,8 @@ mod tests {
     });
     static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| {
         let target = REPOSITORY.join("server/target");
-        let built = Command::new(env!("CARGO")).args(["build", "--locked", "--manifest-path"]).arg(REPOSITORY.join("server/Cargo.toml")).arg("--target-dir").arg(&target).status().unwrap();
+        let built =
+            Command::new(env!("CARGO")).args(["build", "--locked", "--manifest-path"]).arg(REPOSITORY.join("server/Cargo.toml")).arg("--target-dir").arg(&target).status().unwrap();
         assert!(built.success(), "the server is not built");
         target.join("debug").join(SERVER)
     });

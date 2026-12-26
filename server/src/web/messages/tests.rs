@@ -1056,7 +1056,9 @@ fn says_what_was_typed() {
 fn lost(said: &Value, read: &Value, at: &str, found: &mut Vec<String>) {
     match (said, read) {
         (Value::Object(said), Value::Object(read)) => said.iter().for_each(|(key, value)| lost(value, read.get(key).unwrap_or(&Value::Null), &format!("{at}.{key}"), found)),
-        (Value::Array(said), Value::Array(read)) if said.len() == read.len() => said.iter().zip(read).enumerate().for_each(|(index, (said, read))| lost(said, read, &format!("{at}.{index}"), found)),
+        (Value::Array(said), Value::Array(read)) if said.len() == read.len() => {
+            said.iter().zip(read).enumerate().for_each(|(index, (said, read))| lost(said, read, &format!("{at}.{index}"), found))
+        }
         _ if said != read => found.push(at.to_owned()),
         _ => {}
     }
