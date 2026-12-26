@@ -25,14 +25,13 @@ use url::Url;
 use crate::base::json::{self, Value};
 use crate::base::{environment::Environment, net};
 use crate::i18n::st;
-use crate::keys::app_port::AppPort;
-use crate::simulators::host::{AppHost, Host, HostKind, NodeHost};
+use crate::simulators::host::{Host, NodeHost};
 use model::{Problem, Store};
 
 const START: Duration = Duration::from_secs(60);
 const HEAR: Duration = Duration::from_secs(120);
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// what the model variable is named for the process (shared/app-port.ts `dictationEnvironment`)
+/// what the model variable is named for the process (native/package/dictation-host.mjs)
 pub const MODEL_VARIABLE: &str = "DICTATION_MODEL";
 
 /// Why a recording was not heard.
@@ -65,20 +64,14 @@ pub fn host_environment(source: &Environment, model: &Path) -> Vec<(String, Stri
 /// The helper's script, as it lies beside the program; in the repository, where its sources are.
 const HOST_SCRIPT: &str = "dictation-host.mjs";
 
-/// The dictation of this computer: its model under `data`, its process run by the desktop app when there is one, else by
-/// the computer's own Node.
-pub fn of_this_computer(data: &Path, env: &Environment, home: &str, app_port: Option<Rc<AppPort>>, log: Box<dyn Fn(&str)>) -> Rc<Dictation> {
+/// The dictation of this computer: its model under `data`, its process run by the computer's own Node.
+pub fn of_this_computer(data: &Path, env: &Environment, home: &str, log: Box<dyn Fn(&str)>) -> Rc<Dictation> {
     let store = Rc::new(model::ModelStore::new(data.join("dictation").join("parakeet-ultra"), env));
-    let host: Rc<dyn Host> = match app_port {
-        Some(port) => Rc::new(AppHost::of(port, HostKind::Dictation { model: store.folder.clone() })),
-        None => {
-            let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
-            let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../desktop").join(HOST_SCRIPT));
-            let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
-            let needs_node = || st().dictation_needs_node.to_owned();
-            Rc::new(NodeHost::new(script, env.clone(), PathBuf::from(home), system, host_environment(env, &store.folder), needs_node))
-        }
-    };
+    let beside = std::env::current_exe().ok().and_then(|program| Some(program.parent()?.join(HOST_SCRIPT))).filter(|script| script.is_file());
+    let script = beside.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/package").join(HOST_SCRIPT));
+    let system = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from).to_vec();
+    let needs_node = || st().dictation_needs_node.to_owned();
+    let host: Rc<dyn Host> = Rc::new(NodeHost::new(script, env.clone(), PathBuf::from(home), system, host_environment(env, &store.folder), needs_node));
     Dictation::new(store, host, log, IDLE)
 }
 

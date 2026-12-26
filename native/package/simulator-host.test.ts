@@ -4,17 +4,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { hostEnvironment } from '../shared/app-port.ts';
 
 const HOST = fileURLToPath(new URL('./simulator-host.mjs', import.meta.url));
 /** serve-sim is for Macs with Apple Silicon */
 const skip = process.platform !== 'darwin' || process.arch !== 'arm64';
-
-test('the process of the simulators gets enough for xcrun and none of the user’s keys', () => {
-  const source = { PATH: '/usr/bin', HOME: '/Users/x', DEVELOPER_DIR: '/Xcode', ANTHROPIC_API_KEY: 'tok-123456', GH_TOKEN: 'tok-654321' };
-  assert.deepEqual(hostEnvironment(source), { PATH: '/usr/bin', HOME: '/Users/x', DEVELOPER_DIR: '/Xcode' });
-  assert.equal(hostEnvironment(source, true).SERVE_SIM_MAX_BITRATE, '2');
-});
 
 test('serves a device’s picture, size, input and elements alone, behind an address nobody knows, until its stdin closes', { skip, timeout: 30_000 }, async (t) => {
   const child = spawn(process.execPath, [HOST], { stdio: ['pipe', 'pipe', 'inherit'] });
