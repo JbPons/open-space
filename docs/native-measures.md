@@ -55,6 +55,28 @@ The two first runs agree: their ranges overlap for every figure, very widely for
 
 The window's code is the same at the three commits: between them only the bench changed.
 
+## With the server in Rust in the app
+
+Measured at `3ccd0a2a`, 26 December 2026, on the same Mac: the app now starts `atrium-server` and ships no Node. One round of 10 minutes of the native window alone (`npm run speed -- --native --alone --rounds 1 --minutes 10`), and the package weighed. Today's app was not measured again, it did not change: its figures and sizes are those of runs 1 and 2 (`9493f4cb`).
+
+| Figure | This round (`3ccd0a2a`) | Last three rounds (`758eb616`) |
+|---|---|---|
+| longest pause, ms | 80 | 42 (41 to 49) |
+| longest pause without the wait for the GPU, ms | 67 | 29 (29 to 32) |
+| pauses over 50 ms | 1 | 0 (0 to 0) |
+| typing p50, ms | 20.4 | 20.9 (20.6 to 21.3) |
+| typing p95, ms | 35.3 | 35.8 (33 to 36.2) |
+| processor, % of a core | 34.5 | 34.8 (34 to 35) |
+| memory after 10 minutes, MB | 384 | 363 (362 to 386) |
+| start, ms | 933 | 126 (121 to 940) |
+| download, dmg, MB | 68.5 | 93.4 |
+| download, zip (updates), MB | 68.1 | 93 |
+| installed, MB | 180.2 | 271.4 |
+| the server's start, ms | 692 | |
+| the server's memory while 8 sessions write, MB | 112 | |
+
+The app is 25 MB smaller to download and 91 MB smaller once installed. Typing, processor and memory are as before. The start is that of a run's first round, which is slow as in the earlier runs. The one pause over 50 ms came while the computer was not quiet (load 5.4 at the start of the round, 4.7 at the pause, other programs running), most of it spent building the frame: it was not measured again on a quiet one.
+
 ## Where the time of a pause goes
 
 The bench now says, for each pause over 50 ms, where the time went. The quiet round with two of them, in milliseconds:
