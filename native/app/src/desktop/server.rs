@@ -1,17 +1,10 @@
 //! The server the window speaks to: joined when one already listens on the port, else started and watched.
 //!
-//! The app starts today's server with its own Node, from the files laid beside the program (in `Contents/Resources` on
-//! macOS, in `resources` elsewhere):
-//!
-//! ```text
-//! node (node.exe on Windows)
-//! port.mjs                 native/package/port.mjs
-//! app/server/index.js      what `vite build -c vite.desktop.config.ts` makes, with the rest of out/ beside it
-//! ```
-//!
-//! They speak one JSON message a line (server/app-port.ts): the server on its stdout, the app on its stdin, which closed
-//! stops the server in order, so that none stays behind an app that was killed. Everything else the server prints goes to
-//! `server.log` in the data folder. A message may hold a key: none is ever printed.
+//! The app starts `atrium-server`, laid beside the program (in `Contents/Resources` on macOS, in `resources` elsewhere)
+//! with what it looks for beside itself (scripts/server.ts, `layBeside`). They speak one JSON message a line
+//! (server/src/keys/app_port.rs): the server on its stdout, the app on its stdin. The app asks it to stop with a message,
+//! as Windows has no SIGTERM, and a stdin that closes stops it too, so that none stays behind an app that was killed.
+//! What the server prints goes to `server.log` in the data folder. A message may hold a key: none is ever printed.
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -32,7 +25,8 @@ use futures::channel::mpsc::UnboundedReceiver;
 use rune::{Cx, El, Tx, Waker, col, text};
 use serde_json::{Value, json};
 
-use crate::desktop::{awake, keys, notify, update};
+use crate::desktop::{awake, keys, notify, signature, update};
+use crate::kit::{Button, Dialog, Tone};
 use crate::theme::sizes as type_;
 use crate::{Atrium, Place};
 
@@ -40,10 +34,9 @@ use crate::{Atrium, Place};
 const STEADY: Duration = Duration::from_secs(10);
 /// A server that has not said it is ready after this long is said on screen; it is still waited for.
 const PATIENCE: Duration = Duration::from_secs(60);
-/// What the server has to stop by itself: its own shutdown gives up after 10 s.
-const GRACE: Duration = Duration::from_secs(12);
-/// How long a joined server is watched. One that was closing is gone by then: its own shutdown gives up after 10 s, and
-/// port.mjs leaves after 12 s.
+/// What the server has to stop when asked, past the 10 s it gives itself: it is ended then.
+const GRACE: Duration = Duration::from_secs(15);
+/// How long a joined server is watched. One that was closing is gone by then: its own shutdown gives up after 10 s.
 const CLOSING: Duration = Duration::from_secs(15);
 /// How long the login shell has to say its PATH.
 const SHELL_PATIENCE: Duration = Duration::from_secs(5);
@@ -59,6 +52,8 @@ pub struct Server {
     watch: Option<Arc<Watch>>,
     /// the cover is shown
     broken: bool,
+    /// the word that a server was given no key is shown
+    refused: bool,
     /// the last word of the updater passed on
     told: Option<Value>,
 }
@@ -126,27 +121,51 @@ impl Server {
 }
 
 impl Place for Server {
-    fn overlay(app: &Atrium, _: &mut Cx<Atrium>) -> Option<El> {
-        let watch = app.server.watch.as_ref().filter(|_| app.server.broken)?;
-        let (title, details) = if words::language() == "fr" { ("Atrium n’a pas pu démarrer", "Le détail est dans") } else { ("Atrium could not start", "The details are in") };
-        let details = format!("{details} {}", watch.log.display());
-        let colors = &app.look.theme.colors;
-        Some(
-            col()
-                .key("server-broken")
-                .role("alertdialog")
-                .label(format!("{title}. {details}"))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
-                .modal_trap()
-                .fill(colors.floor)
-                .px(48.0)
-                .py(48.0)
-                .gap(12.0)
-                .child(text(title).font(type_::TITLE).color(colors.text))
-                .child(text(details).font(type_::BODY).color(colors.text).wrap()),
-        )
+    fn overlay(app: &Atrium, cx: &mut Cx<Atrium>) -> Option<El> {
+        let watch = app.server.watch.as_ref()?;
+        let french = words::language() == "fr";
+        let theme = &app.look.theme;
+        let colors = &theme.colors;
+        if app.server.broken {
+            let (title, details) = if french { ("Atrium n’a pas pu démarrer", "Le détail est dans") } else { ("Atrium could not start", "The details are in") };
+            let details = format!("{details} {}", watch.log.display());
+            return Some(
+                col()
+                    .key("server-broken")
+                    .role("alertdialog")
+                    .label(format!("{title}. {details}"))
+                    .absolute(0.0, 0.0)
+                    .w_full()
+                    .h_full()
+                    .modal_trap()
+                    .fill(colors.floor)
+                    .px(48.0)
+                    .py(48.0)
+                    .gap(12.0)
+                    .child(text(title).font(type_::TITLE).color(colors.text))
+                    .child(text(details).font(type_::BODY).color(colors.text).wrap()),
+            );
+        }
+        if !app.server.refused {
+            return None;
+        }
+        let (title, detail, ok) = if french {
+            (
+                "Atrium n’a pas donné tes clés enregistrées à son serveur",
+                "Le serveur de l’app n’est pas celui avec lequel Atrium a été signé. Tes clés sont gardées. Quitte Atrium et rouvre-le ; si le message revient, télécharge de nouveau Atrium.",
+                "Compris",
+            )
+        } else {
+            (
+                "Atrium did not hand your saved keys to its server",
+                "The server inside the app is not the one Atrium was signed with. Your keys are kept. Quit Atrium and open it again; if this comes back, download Atrium again.",
+                "OK",
+            )
+        };
+        let dismiss = |app: &mut Atrium, _: &mut Tx| app.server.refused = false;
+        let ok = Button::new("keys-refused-ok", ok).tone(Tone::Primary).on_press(dismiss).build(theme).autofocus();
+        let detail = text(detail).font(type_::BODY).color(colors.text).wrap();
+        Some(Dialog::new("keys-refused", title).child(detail).actions([ok]).on_close(dismiss).build(theme, cx.window_size()))
     }
 
     fn poll(app: &mut Atrium, _: f64, tx: &mut Tx) -> bool {
@@ -165,6 +184,7 @@ impl Place for Server {
                 Ask::Restart if matches!(update::status(app), Some(update::Status::Ready(_))) => update::install(app, tx),
                 Ask::Restart => {}
                 Ask::Check => update::check(app),
+                Ask::Refused => app.server.refused = true,
             }
         }
         // whoever looked, this window or a page: the server's pages say the same
@@ -175,7 +195,8 @@ impl Place for Server {
             }
             app.server.told = told;
         }
-        std::mem::replace(&mut app.server.broken, broken) != broken
+        let refused = app.server.refused;
+        std::mem::replace(&mut app.server.broken, broken) != broken || refused
     }
 }
 
@@ -197,33 +218,39 @@ struct Cipher {
 /// A server of the repository asks nothing of the system's keys, as one started by `npm start`.
 const NO_KEYS: Cipher = Cipher { seal: |_| None, open: |_| None, storage: || None };
 
+/// Asks the server to stop: Windows has no SIGTERM.
+const SHUTDOWN: &str = r#"{"t":"shutdown"}"#;
+
+/// The server's program, beside the app's.
+const SERVER: &str = if cfg!(windows) { "atrium-server.exe" } else { "atrium-server" };
+
 /// How the server is run.
 #[derive(Clone)]
 struct Plan {
-    node: PathBuf,
-    port_mjs: PathBuf,
-    entry: PathBuf,
+    program: PathBuf,
+    /// none for the server: the tests run made up ones with Node
+    args: Vec<OsString>,
     port: u16,
     /// the server's data folder: its secret, its log
     data: PathBuf,
     /// where it starts
     home: PathBuf,
     vault: PathBuf,
-    /// the laid out app, not a server named by the variables
-    own: bool,
     /// variables on top of the app's own
     env: Vec<(&'static str, OsString)>,
     /// false: the app's own variables are not passed on (the tests)
     inherit: bool,
     steady: Duration,
     patience: Duration,
+    /// what a server asked to stop has, before it is ended
+    grace: Duration,
     /// how long a joined server is watched: one that goes meanwhile was closing
     closing: Duration,
     cipher: Cipher,
-    /// the program and its macOS bundle: the Keychain gives the key to the signed program whatever files are beside it,
-    /// so the bundle is checked before each server is started. None for a server of the repository and a debug build
-    #[cfg(target_os = "macos")]
-    sealed: Option<(PathBuf, PathBuf)>,
+    /// the macOS bundle the program is sealed in: the Keychain gives the key to the signed app whatever runs beside it, so
+    /// the server that runs is checked before a value of the vault is opened for it. None for a server of the repository,
+    /// a debug build and the other systems
+    sealed: Option<PathBuf>,
     /// what holds the computer awake: the system's own, a stand-in in the tests
     take: awake::Take,
     /// an app opened from the Dock gets a bare PATH: the login shell is asked for its own
@@ -244,39 +271,36 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
     let office = var("OFFICE_DIR").map(PathBuf::from);
     // as the server reads it (server/config.ts), which starts in the home folder
     let data = office.as_deref().map_or_else(|| home.join(".open-space"), |folder| home.join(folder.strip_prefix("~").unwrap_or(folder)));
-    let plan = |node: PathBuf, port_mjs: PathBuf, entry: PathBuf, vault: PathBuf, own: bool| Plan {
-        node,
-        port_mjs,
-        entry,
+    // `own`: the laid out app, not a server named by the variables
+    let plan = |program: PathBuf, vault: PathBuf, own: bool| Plan {
+        program,
+        args: vec![],
         port,
         data: data.clone(),
         home: home.to_owned(),
         vault,
-        own,
         env: vec![],
         inherit: true,
         steady: STEADY,
         patience: PATIENCE,
+        grace: GRACE,
         closing: CLOSING,
         cipher: if own { Cipher { seal: keys::seal, open: keys::open, storage: keys::storage } } else { NO_KEYS },
         take: awake::system,
         login_path: own && cfg!(target_os = "macos"),
         // a debug build is run from the sources and signs no bundle
-        #[cfg(target_os = "macos")]
-        sealed: exe.ancestors().nth(3).filter(|_| own && !cfg!(debug_assertions)).map(|bundle| (exe.to_owned(), bundle.to_owned())),
+        sealed: exe.ancestors().nth(3).filter(|_| cfg!(target_os = "macos") && own && !cfg!(debug_assertions)).map(Path::to_owned),
     };
     // a server of the repository, to try the app's way of running it: never on the everyday data
     if let Some(entry) = var("ATRIUM_SERVER") {
         if office.is_none() || port == PORT {
             return Err(format!("ATRIUM_SERVER runs a throwaway server: set OFFICE_DIR, and a PORT other than {PORT}"));
         }
-        let node = var("ATRIUM_NODE").map_or_else(|| "node".into(), PathBuf::from);
-        let port_mjs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../package/port.mjs");
-        let entry = std::path::absolute(entry).map_err(|why| why.to_string())?;
-        return Ok(How::Run(Box::new(plan(node, port_mjs, entry, data.join("keys-vault.json"), false))));
+        let program = std::path::absolute(entry).map_err(|why| why.to_string())?;
+        return Ok(How::Run(Box::new(plan(program, data.join("keys-vault.json"), false))));
     }
     let beside = if cfg!(target_os = "macos") { exe.ancestors().nth(2).map(|contents| contents.join("Resources")) } else { exe.parent().map(|folder| folder.join("resources")) };
-    let Some(resources) = beside.filter(|resources| resources.join("app/server/index.js").is_file()) else { return Ok(How::Pair) };
+    let Some(program) = beside.map(|resources| resources.join(SERVER)).filter(|program| program.is_file()) else { return Ok(How::Pair) };
     // the Electron app's own folder, so that the keys saved there are still found
     let app_data = if cfg!(target_os = "macos") {
         home.join("Library/Application Support")
@@ -285,23 +309,7 @@ fn how(var: impl Fn(&str) -> Option<OsString>, exe: &Path, home: &Path) -> Resul
     } else {
         var("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
     };
-    let node = resources.join(if cfg!(windows) { "node.exe" } else { "node" });
-    Ok(How::Run(Box::new(plan(node, resources.join("port.mjs"), resources.join("app/server/index.js"), app_data.join("open-space/keys-vault.json"), true))))
-}
-
-/// A file as Node's `--import` wants it: an address, where a space, a # or a % of a folder's name is written out.
-fn file_url(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    let path = if cfg!(windows) { path.replace('\\', "/") } else { path.into_owned() };
-    let mut url = String::from(if path.starts_with('/') { "file://" } else { "file:///" });
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/._-~:".contains(&byte) {
-            url.push(char::from(byte));
-        } else {
-            url.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    url
+    Ok(How::Run(Box::new(plan(program, app_data.join("open-space/keys-vault.json"), true))))
 }
 
 /// The PATH of the user's login shell, where claude, git and the MCP servers are found.
@@ -324,24 +332,9 @@ fn login_path() -> Option<String> {
 }
 
 impl Plan {
-    /// This plan, with no keys where the bundle is no longer what was signed.
-    fn vetted(&self, note: impl FnOnce(&str)) -> Plan {
-        #[cfg(target_os = "macos")]
-        if let Some((program, bundle)) = &self.sealed
-            && let Err(why) = update::signed_alike(program, bundle)
-        {
-            note(&format!("the saved keys stay closed, this Atrium is not as it was signed: {why}"));
-            return Plan { cipher: NO_KEYS, ..self.clone() };
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = note;
-        self.clone()
-    }
-
     fn command(&self, path: Option<&str>) -> Command {
-        let mut command = Command::new(&self.node);
-        // a signal would open Node's debugger on the program that holds the keys
-        command.arg("--disable-sigusr1").arg("--import").arg(file_url(&self.port_mjs)).arg(&self.entry);
+        let mut command = Command::new(&self.program);
+        command.args(&self.args);
         if !self.inherit {
             command.env_clear();
         }
@@ -352,9 +345,6 @@ impl Plan {
         command.env("OPEN_SPACE_VAULT_STORAGE", storage.unwrap_or_default());
         if let Some(path) = path {
             command.env("PATH", path);
-        }
-        if self.own {
-            command.env_remove("NODE_OPTIONS");
         }
         if self.home.is_dir() {
             command.current_dir(&self.home);
@@ -389,6 +379,8 @@ enum Ask {
     Notify { title: String, body: String, session_id: String },
     Restart,
     Check,
+    /// a server was given no value of the vault: said once
+    Refused,
 }
 
 #[derive(Default)]
@@ -397,6 +389,8 @@ struct Said {
     /// it cannot start, or takes so long that it is said
     broken: bool,
     asks: Vec<Ask>,
+    /// the refusal of the keys was said to the user
+    refused_told: bool,
     /// how many sessions work, as the server that runs says
     working: u64,
     /// whether that keeps the computer awake
@@ -456,26 +450,28 @@ impl Watch {
         let mut awake = awake::Awake::new(plan.take);
         while !self.stopping.load(Ordering::SeqCst) {
             let started = Instant::now();
-            // checked at each start: files can be changed while the app runs
-            let plan_now = plan.vetted(|why| self.note(why));
-            let mut child = plan_now.command(path.as_deref()).spawn().map_err(|why| format!("the server could not be started: {why}"))?;
+            let mut child = plan.command(path.as_deref()).spawn().map_err(|why| format!("the server could not be started: {why}"))?;
             let pid = child.id();
             *lock(&self.stdin) = child.stdin.take().map(|stdin| (pid, stdin));
             // asked to stop while it was being started
             if self.stopping.load(Ordering::SeqCst) {
-                lock(&self.stdin).take();
+                self.write(pid, SHUTDOWN);
             }
             self.change(|said| said.pid = Some(pid));
             let ready = Arc::new(AtomicBool::new(false));
             if let Some(stdout) = child.stdout.take() {
-                let (watch, give, ready, cipher) = (self.clone(), give.clone(), ready.clone(), plan_now.cipher);
+                let (watch, give, ready, cipher) = (self.clone(), give.clone(), ready.clone(), plan.cipher);
+                let sealed = plan.sealed.clone().map(|bundle| (bundle, plan.program.clone()));
                 std::thread::spawn(move || {
+                    // looked at once for each server, the first time it asks for a value
+                    let mut vouched = None;
+                    let mut may = || *vouched.get_or_insert_with(|| watch.vouches(sealed.as_ref(), pid));
                     for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
-                        watch.hear(pid, &line, cipher, &give, &ready);
+                        watch.hear(pid, &line, cipher, &mut may, &give, &ready);
                     }
                 });
             }
-            let status = self.wait(&mut child, started + plan.patience, &ready, &mut awake);
+            let status = self.wait(&mut child, started + plan.patience, plan.grace, &ready, &mut awake);
             lock(&self.stdin).take();
             // gone with all its sessions
             self.change(|said| (said.pid, said.working, said.awake) = (None, 0, false));
@@ -516,7 +512,7 @@ impl Watch {
     }
 
     /// Until the server has gone. A stop that takes too long kills it.
-    fn wait(&self, child: &mut Child, patience: Instant, ready: &AtomicBool, awake: &mut awake::Awake) -> std::io::Result<ExitStatus> {
+    fn wait(&self, child: &mut Child, patience: Instant, grace: Duration, ready: &AtomicBool, awake: &mut awake::Awake) -> std::io::Result<ExitStatus> {
         let (mut stopped_at, mut told) = (None, false);
         loop {
             if let Some(status) = child.try_wait()? {
@@ -525,7 +521,7 @@ impl Watch {
             let asked = self.said().awake;
             awake.hold(asked);
             if self.stopping.load(Ordering::SeqCst) {
-                if stopped_at.get_or_insert_with(Instant::now).elapsed() > GRACE {
+                if stopped_at.get_or_insert_with(Instant::now).elapsed() > grace {
                     child.kill()?;
                 }
             } else if !told && !ready.load(Ordering::SeqCst) && Instant::now() > patience {
@@ -538,7 +534,7 @@ impl Watch {
     }
 
     /// One line of the server's stdout. What is not a message is left alone, its words never printed.
-    fn hear(&self, pid: u32, line: &[u8], cipher: Cipher, give: &Sender<Link>, ready: &AtomicBool) {
+    fn hear(&self, pid: u32, line: &[u8], cipher: Cipher, may: &mut impl FnMut() -> bool, give: &Sender<Link>, ready: &AtomicBool) {
         let Ok(message) = serde_json::from_slice::<Value>(line) else { return };
         let words = |name: &str| message[name].as_str().unwrap_or_default().to_owned();
         match message["t"].as_str() {
@@ -573,12 +569,27 @@ impl Watch {
                 self.write(pid, &json!({ "t": "sealed", "id": message["id"], "sealed": sealed }).to_string());
             }
             Some("open") => {
-                let texts: Vec<Option<String>> =
-                    message["sealed"].as_array().into_iter().flatten().map(|sealed| BASE64.decode(sealed.as_str()?).ok().and_then(|bytes| (cipher.open)(&bytes))).collect();
+                let may = may();
+                let open = |sealed: &Value| BASE64.decode(sealed.as_str()?).ok().filter(|_| may).and_then(|bytes| (cipher.open)(&bytes));
+                let texts: Vec<Option<String>> = message["sealed"].as_array().into_iter().flatten().map(open).collect();
                 self.write(pid, &json!({ "t": "opened", "id": message["id"], "texts": texts }).to_string());
             }
             _ => {}
         }
+    }
+
+    /// Whether the server `pid` may be handed the values of the vault; the refusal is logged, and said to the user once.
+    fn vouches(&self, sealed: Option<&(PathBuf, PathBuf)>, pid: u32) -> bool {
+        let may = sealed.is_none_or(|(bundle, program)| signature::sealed_program(bundle, program, pid));
+        if !may {
+            self.note("the server is not the program this app was signed with: no key of the vault is given to it");
+            self.change(|said| {
+                if !std::mem::replace(&mut said.refused_told, true) {
+                    said.asks.push(Ask::Refused);
+                }
+            });
+        }
+        may
     }
 
     /// To the server `pid` only: an answer for one that has gone means nothing to the next.
@@ -601,10 +612,13 @@ impl Watch {
         }
     }
 
-    /// Closes the server's stdin, which stops it in order, and waits for it.
+    /// Asks the server to stop in order and waits for it. Its stdin stays open meanwhile: it may still ask for a seal.
     fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        lock(&self.stdin).take();
+        let pid = lock(&self.stdin).as_ref().map(|(pid, _)| *pid);
+        if let Some(pid) = pid {
+            self.write(pid, SHUTDOWN);
+        }
         let thread = lock(&self.thread).take();
         if let Some(thread) = thread {
             let _ = thread.join();
@@ -645,7 +659,8 @@ impl Watch {
     }
 }
 
-/// Against today's server (Node and `npm ci` done), on a throwaway folder, free ports and a made up agent.
+/// Against the server of this repository (built here by cargo; Node and `npm ci` done for its made up agent), on a
+/// throwaway folder and free ports.
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -666,8 +681,14 @@ mod tests {
 
     static REPOSITORY: LazyLock<PathBuf> = LazyLock::new(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap());
     static NODE: LazyLock<PathBuf> = LazyLock::new(|| {
-        let said = Command::new("node").args(["-p", "process.execPath"]).output().expect("Node, to run the server");
+        let said = Command::new("node").args(["-p", "process.execPath"]).output().expect("Node, to run the made up servers");
         PathBuf::from(String::from_utf8(said.stdout).unwrap().trim())
+    });
+    static PROGRAM: LazyLock<PathBuf> = LazyLock::new(|| {
+        let target = REPOSITORY.join("server/target");
+        let built = Command::new(env!("CARGO")).args(["build", "--locked", "--manifest-path"]).arg(REPOSITORY.join("server/Cargo.toml")).arg("--target-dir").arg(&target).status().unwrap();
+        assert!(built.success(), "the server is not built");
+        target.join("debug").join(SERVER)
     });
 
     /// A folder of its own, removed with the server it was for.
@@ -723,38 +744,45 @@ mod tests {
             ("OFFICE_DIR", folder.0.join("office").into()),
             ("OFFICE_ROOTS", folder.0.join("root").into()),
             ("CLAUDE_BIN", REPOSITORY.join("scripts/bench/fake-claude.ts").into()),
+            // no page is built for a test
+            ("OFFICE_DIST", REPOSITORY.join("public").into()),
         ])
     }
 
     fn plan(folder: &Folder) -> Plan {
         let port = free_port();
         Plan {
-            node: NODE.clone(),
-            port_mjs: REPOSITORY.join("native/package/port.mjs"),
-            entry: REPOSITORY.join("server/index.ts"),
+            program: PROGRAM.clone(),
+            args: vec![],
             port,
             data: folder.0.join("office"),
             home: folder.0.join("home"),
             vault: folder.0.join("office/keys-vault.json"),
-            own: false,
             env: variables(folder, port).into_iter().collect(),
             inherit: false,
             steady: STEADY,
             patience: PATIENCE,
+            grace: GRACE,
             closing: CLOSING,
             cipher: CIPHER,
             take: || None,
             login_path: false,
-            #[cfg(target_os = "macos")]
             sealed: None,
         }
     }
 
-    /// A made up server: `script` speaks through the channel as `app-port.ts` does.
+    /// A made up server: `script` speaks through the channel as the server does, `port` being its end of it.
     fn made_up(folder: &Folder, script: &str) -> Plan {
         let entry = folder.0.join("made-up.mjs");
-        std::fs::write(&entry, format!("const port = process.parentPort;\n{script}\n")).unwrap();
-        Plan { entry, ..plan(folder) }
+        let port = "import { createInterface } from 'node:readline';
+            const lines = createInterface({ input: process.stdin });
+            const port = {
+                postMessage: (message) => process.stdout.write(`${JSON.stringify(message)}\\n`),
+                on: (_, listener) => lines.on('line', (line) => listener({ data: JSON.parse(line) })),
+            };
+            lines.on('close', () => process.exit(0));";
+        std::fs::write(&entry, format!("{port}\n{script}\n")).unwrap();
+        Plan { program: NODE.clone(), args: vec![entry.into()], ..plan(folder) }
     }
 
     fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
@@ -857,7 +885,7 @@ mod tests {
     #[test]
     fn where_the_system_keeps_no_key_the_server_is_given_no_vault() {
         let folder = Folder::new("novault");
-        let plan = made_up(&folder, "console.log(`vault[${process.env.OPEN_SPACE_VAULT}][${process.env.OPEN_SPACE_VAULT_STORAGE}]`);");
+        let plan = made_up(&folder, "console.error(`vault[${process.env.OPEN_SPACE_VAULT}][${process.env.OPEN_SPACE_VAULT_STORAGE}]`);");
         let (watch, _give) = Watch::start(Plan { cipher: NO_KEYS, ..plan });
         until("the line", || folder.log().contains("vault[][]").then_some(()));
         watch.stop();
@@ -927,12 +955,13 @@ mod tests {
     #[test]
     fn a_server_that_cannot_start_says_so() {
         let folder = Folder::new("nostart");
-        for plan in [Plan { entry: folder.0.join("not-there.js"), ..plan(&folder) }, Plan { node: folder.0.join("no-node"), ..plan(&folder) }] {
+        for plan in [Plan { program: folder.0.join("no-server"), ..plan(&folder) }, made_up(&folder, "process.exit(3);")] {
             let (watch, give) = Watch::start(plan);
             until("the failure", || watch.broken().then_some(()));
             assert!(give.recv().is_err(), "no link for a server that is not there");
         }
-        assert!(folder.log().contains("not-there.js"));
+        let log = folder.log();
+        assert!(log.contains("could not be started") && log.contains("stopped as soon as it started"), "{log}");
     }
 
     #[test]
@@ -947,36 +976,100 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_the_log_that_looks_like_a_message_is_not_taken_for_one() {
-        let folder = Folder::new("lookalike");
-        let script = r#"
-            console.log('{"t":"restart"}');
-            console.info('{"t":"check"}');
-            process.stdout.write('{"t":"notify","title":"no","body":"","sessionId":""}\n');
-            console.error('  Pairing: http://127.0.0.1:9/pair?secret=made-up-secret');
-            port.postMessage({ t: 'notify', title: 'yes', body: 'two\nlines', sessionId: 's1' });
-        "#;
+    fn what_the_server_prints_is_logged_and_a_line_that_cannot_be_read_is_said_nowhere() {
+        let folder = Folder::new("printed");
+        let script = "
+            process.stdout.write('not a message, made-up-secret\\n7\\nnull\\n');
+            console.error('a line of the log');
+            port.postMessage({ t: 'notify', title: 'yes', body: 'two\\nlines', sessionId: 's1' });
+        ";
         let (watch, _give) = Watch::start(made_up(&folder, script));
         let notified = asked(&watch, "the message", |_| true);
         assert!(matches!(notified, Ask::Notify { title, body, .. } if title == "yes" && body == "two\nlines"));
-        until("the lines", || folder.log().contains("secret=…").then_some(()));
+        until("the line", || folder.log().contains("a line of the log").then_some(()));
         assert!(watch.said().asks.is_empty());
         let log = folder.log();
-        assert!(log.contains(r#"{"t":"restart"}"#) && log.contains(r#""title":"no""#) && !log.contains("made-up-secret"), "{log}");
+        assert!(!log.contains("made-up-secret"), "{log}");
         watch.stop();
     }
 
-    /// The paths of an app can hold a space, a # or a %, which mean something in the address Node imports from.
+    /// Windows has no SIGTERM: the server is asked, and can still have a value sealed as it saves.
     #[test]
-    fn a_folder_with_signs_in_its_name_still_starts() {
-        let folder = Folder::new("signs");
-        let signs = folder.0.join("My Apps #1 100%");
-        std::fs::create_dir(&signs).unwrap();
-        std::fs::copy(REPOSITORY.join("native/package/port.mjs"), signs.join("port.mjs")).unwrap();
-        let plan = made_up(&folder, "port.postMessage({ t: 'restart' });");
-        let (watch, _give) = Watch::start(Plan { port_mjs: signs.join("port.mjs"), ..plan });
-        asked(&watch, "the message", |_| true);
+    fn the_stop_is_asked_with_a_message_and_the_app_still_answers_while_the_server_saves() {
+        let folder = Folder::new("inorder");
+        let saves = "port.on('message', ({ data }) => {
+                if (data.t === 'shutdown') port.postMessage({ t: 'seal', id: 2, text: 'x' });
+                else if (data.t === 'sealed') { console.error('saved'); process.exit(0); }
+            });
+            port.postMessage({ t: 'ready', link: 'http://127.0.0.1:9/pair?secret=made-up' });";
+        let (watch, give) = Watch::start(made_up(&folder, saves));
+        give.recv_timeout(Duration::from_secs(30)).expect("ready");
         watch.stop();
+        assert!(folder.log().contains("saved"), "{}", folder.log());
+    }
+
+    #[test]
+    fn a_server_that_does_not_stop_when_asked_is_ended() {
+        assert_eq!(GRACE, Duration::from_secs(15));
+        let folder = Folder::new("stuck");
+        // hears nothing, not even the end of its stdin
+        let stuck = "lines.removeAllListeners('close'); setInterval(() => {}, 1000); port.postMessage({ t: 'ready', link: 'http://127.0.0.1:9/pair?secret=made-up' });";
+        let (watch, give) = Watch::start(Plan { grace: Duration::from_millis(500), ..made_up(&folder, stuck) });
+        give.recv_timeout(Duration::from_secs(30)).expect("ready");
+        let asked = Instant::now();
+        watch.stop();
+        assert!(asked.elapsed() >= Duration::from_millis(500) && asked.elapsed() < Duration::from_secs(10), "{:?}", asked.elapsed());
+        assert_eq!(watch.pid(), None);
+    }
+
+    /// Says back as a notification what the app opened for it.
+    const ASKS_A_KEY: &str = "port.on('message', ({ data }) => {
+            if (data.t === 'opened') port.postMessage({ t: 'notify', title: JSON.stringify(data.texts), body: '', sessionId: 's' });
+        });";
+
+    fn what_is_opened_for(folder: &Folder, sealed: Option<PathBuf>) -> (Arc<Watch>, String) {
+        // as CIPHER seals: the value reversed, in base64
+        let script = format!("{ASKS_A_KEY}\nport.postMessage({{ t: 'open', id: 1, sealed: ['{}'] }});", BASE64.encode(reverse(b"made-up-value")));
+        let (watch, _give) = Watch::start(Plan { sealed, ..made_up(folder, &script) });
+        let Ask::Notify { title, .. } = asked(&watch, "the answer", |ask| matches!(ask, Ask::Notify { .. })) else { unreachable!() };
+        (watch, title)
+    }
+
+    /// A program put in the place of the server: the app's bundle is not what was signed, or the program that runs is
+    /// not the file of the app.
+    #[test]
+    fn a_server_that_is_not_the_one_signed_with_the_app_gets_no_key_and_it_is_said() {
+        let folder = Folder::new("refused");
+        let (watch, opened) = what_is_opened_for(&folder, Some(folder.0.join("Atrium.app")));
+        assert_eq!(opened, "[null]");
+        asked(&watch, "the refusal", |ask| matches!(ask, Ask::Refused));
+        watch.stop();
+        let log = folder.log();
+        assert!(log.contains("no key of the vault is given to it"), "{log}");
+        assert!(!log.contains("made-up-value"), "{log}");
+
+        let (watch, opened) = what_is_opened_for(&folder, None);
+        assert_eq!(opened, r#"["made-up-value"]"#);
+        assert!(!watch.said().asks.iter().any(|ask| matches!(ask, Ask::Refused)));
+        watch.stop();
+    }
+
+    #[test]
+    fn a_refused_server_is_said_on_screen_until_it_is_dismissed() {
+        let mut window = Window::new(nowhere().0);
+        let watch = Watch::new(PathBuf::from("/made-up/server.log"));
+        window.rt.update({
+            let watch = watch.clone();
+            move |app, _| app.server.watch = Some(watch)
+        });
+        window.frame();
+        watch.change(|said| said.asks.push(Ask::Refused));
+        window.frame();
+        window.frame();
+        let names = window.names("dialog");
+        assert!(names.iter().any(|name| name.contains("saved keys") || name.contains("clés enregistrées")), "{names:?}");
+        window.key(rune::Key::Enter, false);
+        assert!(window.names("dialog").is_empty());
     }
 
     /// A server a test started itself: not left behind when the test fails.
@@ -994,7 +1087,7 @@ mod tests {
         let folder = Folder::new("joined");
         let plan = plan(&folder);
         let port = plan.port;
-        let mut by_hand = Owned(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        let mut by_hand = Owned(Command::new(&plan.program).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
         until("the server started by hand", || answers(port).then_some(()));
         let (watch, give) = Watch::start(plan);
         let window = Connection::to(give);
@@ -1010,7 +1103,7 @@ mod tests {
         let folder = Folder::new("closing");
         let plan = plan(&folder);
         let port = plan.port;
-        let mut old = Owned(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        let mut old = Owned(Command::new(&plan.program).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
         until("the old server", || answers(port).then_some(()));
         let (watch, give) = Watch::start(plan);
         let mut window = Connection::to(give);
@@ -1030,7 +1123,7 @@ mod tests {
         let folder = Folder::new("theirs");
         let plan = Plan { closing: Duration::from_millis(300), ..plan(&folder) };
         let port = plan.port;
-        let mut theirs = Owned(Command::new(&plan.node).arg(&plan.entry).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        let mut theirs = Owned(Command::new(&plan.program).env_clear().envs(plan.env.clone()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
         until("the server", || answers(port).then_some(()));
         let (watch, give) = Watch::start(plan);
         let window = Connection::to(give);
@@ -1065,15 +1158,12 @@ mod tests {
     #[test]
     fn once_the_app_is_gone_no_server_is_left() {
         let folder = Folder::new("gone");
-        // the second one waits for an answer of the app before it listens to anything else
-        let stuck = made_up(&folder, "setInterval(() => {}, 1000); await new Promise(() => port.postMessage({ t: 'seal', id: 0, text: 'x' }));");
-        for plan in [plan(&folder), stuck] {
-            let mut child = Owned(plan.command(None).stdout(Stdio::piped()).spawn().unwrap());
-            drop(child.0.stdout.take());
-            drop(child.0.stdin.take());
-            until("the server gone", || child.0.try_wait().unwrap());
-            assert!(!answers(plan.port));
-        }
+        let plan = plan(&folder);
+        let mut child = Owned(plan.command(None).stdout(Stdio::piped()).spawn().unwrap());
+        drop(child.0.stdout.take());
+        drop(child.0.stdin.take());
+        until("the server gone", || child.0.try_wait().unwrap());
+        assert!(!answers(plan.port));
     }
 
     #[cfg(unix)]
@@ -1143,9 +1233,9 @@ mod tests {
             assert!(how(given, nowhere).is_err(), "{given:?} could be the everyday Atrium");
         }
         let Ok(How::Run(plan)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "~/made-up")], nowhere) else { panic!("run") };
-        assert_eq!((plan.port, plan.data.clone(), plan.own), (5000, home.join("made-up"), false));
+        assert_eq!((plan.port, plan.data.clone()), (5000, home.join("made-up")));
         // the server starts in the home folder: what was named from here is still found there
-        assert_eq!(plan.entry, std::path::absolute("s.ts").unwrap());
+        assert_eq!(plan.program, std::path::absolute("s.ts").unwrap());
         let Ok(How::Run(relative)) = how(&[("ATRIUM_SERVER", "s.ts"), ("PORT", "5000"), ("OFFICE_DIR", "data")], nowhere) else { panic!("run") };
         assert_eq!(relative.data, home.join("data"), "as the server reads it");
         assert_eq!(plan.vault, home.join("made-up/keys-vault.json"), "never the installed app's keys");
@@ -1154,41 +1244,12 @@ mod tests {
         let folder = Folder::new("laid");
         let exe = if cfg!(target_os = "macos") { folder.0.join("Contents/MacOS/Atrium") } else { folder.0.join("atrium-rune") };
         let resources = if cfg!(target_os = "macos") { folder.0.join("Contents/Resources") } else { folder.0.join("resources") };
-        std::fs::create_dir_all(resources.join("app/server")).unwrap();
-        std::fs::write(resources.join("app/server/index.js"), "").unwrap();
+        std::fs::create_dir_all(&resources).unwrap();
+        std::fs::write(resources.join(SERVER), "").unwrap();
         let Ok(How::Run(plan)) = how(&[], &exe) else { panic!("the app") };
-        assert_eq!((plan.port, plan.data.clone(), plan.own), (4848, home.join(".open-space"), true));
-        assert_eq!((plan.port_mjs.clone(), plan.entry.clone()), (resources.join("port.mjs"), resources.join("app/server/index.js")));
+        assert_eq!((plan.port, plan.data.clone()), (4848, home.join(".open-space")));
+        assert_eq!(plan.program, resources.join(SERVER));
         assert!(plan.vault.ends_with("open-space/keys-vault.json"), "{:?}", plan.vault);
-        // as the Electron app, which lets nothing into the program that holds the keys
-        let command = plan.command(None);
-        assert!(command.get_envs().any(|(name, value)| name == "NODE_OPTIONS" && value.is_none()));
-    }
-
-    /// The signed program must not open the keys for files put beside it: a copy of the app with another server, another
-    /// `node`, or the program alone inside another bundle.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_bundle_that_is_not_the_one_signed_gets_no_keys() {
-        let folder = Folder::new("sealed");
-        let app = folder.0.join("Atrium.app");
-        let server = app.join("Contents/Resources/app/server/index.js");
-        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-        std::fs::create_dir_all(server.parent().unwrap()).unwrap();
-        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/Atrium")).unwrap();
-        std::fs::write(&server, "one").unwrap();
-        let info = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>io.example.sealed</string><key>CFBundleExecutable</key><string>Atrium</string></dict></plist>\n";
-        std::fs::write(app.join("Contents/Info.plist"), info).unwrap();
-        let signed = std::process::Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app).status().unwrap();
-        assert!(signed.success());
-        let held = Plan { sealed: Some((app.join("Contents/MacOS/Atrium"), app.clone())), ..plan(&folder) };
-        assert!((held.vetted(|_| {}).cipher.storage)().is_some(), "as it was signed");
-        std::fs::write(&server, "another").unwrap();
-        let mut said = vec![];
-        let tampered = held.vetted(|why| said.push(why.to_owned()));
-        assert_eq!((tampered.cipher.storage)(), None);
-        assert!((tampered.cipher.open)(b"x").is_none());
-        assert_eq!(said.len(), 1, "it is written in the log: {said:?}");
     }
 
     #[test]

@@ -290,7 +290,7 @@ fn the_packaged_linux_app_is_an_installed_one() {
     let home = |name: &str| (name == "HOME").then(|| OsString::from("/home/someone"));
     let exe = folder.0.join("atrium");
     assert_eq!(places(&exe, &home), None, "a program alone is a build");
-    let server = folder.0.join("resources/app/server/index.js");
+    let server = folder.0.join("resources/atrium-server");
     fs::create_dir_all(server.parent().unwrap()).unwrap();
     fs::write(server, "").unwrap();
     let config = Path::new("/home/someone/.config");

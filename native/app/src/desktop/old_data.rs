@@ -62,7 +62,7 @@ fn installed(exe: &Path) -> bool {
         exe.with_file_name("Uninstall Atrium.exe").exists()
     } else {
         // a deb or an AppImage has no uninstaller beside it: the server it was packaged with (desktop/server.rs)
-        exe.with_file_name("resources").join("app/server/index.js").is_file()
+        exe.with_file_name("resources").join("atrium-server").is_file()
     }
 }
 

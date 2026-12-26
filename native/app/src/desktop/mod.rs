@@ -9,6 +9,7 @@ pub mod keys;
 pub mod notify;
 pub mod old_data;
 pub mod server;
+pub mod signature;
 pub mod update;
 pub mod webview;
 pub mod window;

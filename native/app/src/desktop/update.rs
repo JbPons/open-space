@@ -513,7 +513,7 @@ fn unpack(app: &Path, zip: &Path, version: &str) -> Result<Staged, String> {
 }
 
 /// The new app is whole and meets what macOS holds this one to: its identifier and its signing team.
-pub(super) fn signed_alike(app: &Path, new: &Path) -> Result<(), String> {
+fn signed_alike(app: &Path, new: &Path) -> Result<(), String> {
     let requirements = said("/usr/bin/codesign", &["--display".as_ref(), "--requirements".as_ref(), "-".as_ref(), app.as_os_str()]);
     let requirement = requirements
         .ok()

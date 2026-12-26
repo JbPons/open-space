@@ -26,7 +26,7 @@ const IGNORED: &[(&str, &str)] = &[
 const RECORDED: &str = include_str!("samples/recorded.jsonl");
 /// Those a throwaway server does not come to say (they need an account, a phone, another computer, Chrome...).
 const OTHERS: &str = include_str!("samples/others.jsonl");
-/// What the window says, as the page writes it; `server/messages.ts` accepts every line (native/tools).
+/// What the window says, as the page writes it; the server takes every line whole (server/src/web/messages/tests.rs).
 const SAID: &str = include_str!("samples/client.jsonl");
 
 /// The source without its comments.
@@ -161,6 +161,33 @@ fn a_message_added_to_the_protocol_is_named() {
     assert_eq!(missing(&heard), ["madeUp"]);
     let said = protocol.replacen("  | { t: 'interrupt'; sessionId: string }\n", "  | { t: 'interrupt'; sessionId: string }\n  | { t: 'madeUpToo' }\n", 1);
     assert_eq!(missing(&said), ["madeUpToo"]);
+}
+
+/// The names the variants of `pub enum <name>` go by on the wire, as they are written in `source`.
+fn variants(source: &str, name: &str) -> BTreeSet<String> {
+    let body = source.split_once(&format!("pub enum {name} {{")).unwrap_or_else(|| panic!("no enum {name}")).1;
+    let body = body.split_once("\n}").expect("its end").0;
+    let lines = body.lines().filter_map(|line| line.strip_prefix("    ")).filter(|line| line.starts_with(|first: char| first.is_ascii_uppercase()));
+    let names = lines.map(|line| line.chars().take_while(char::is_ascii_alphanumeric).collect::<String>());
+    names.map(|name| name[..1].to_ascii_lowercase() + &name[1..]).collect()
+}
+
+/// The window's types and the server's are written each on its side: both name the same messages, those the window has no
+/// use for aside, and the catch-all it keeps for what it does not know.
+#[test]
+fn the_window_and_the_server_name_the_same_messages() {
+    let server = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/shared/src/types/messages.rs"));
+    let pairs = [("ClientMessage", include_str!("client.rs"), "ClientMessage", "ClientMessage"), ("Message", include_str!("server.rs"), "Message", "OwnMessage")];
+    for (direction, window, ours, theirs) in pairs {
+        let mut theirs = variants(server, theirs);
+        theirs.retain(|name| !ignored(name) && name != "other");
+        let mut ours = variants(window, ours);
+        ours.remove("unknown");
+        assert!(theirs.len() > 80, "{direction}: {}", theirs.len());
+        let only_window: Vec<_> = ours.difference(&theirs).collect();
+        let only_server: Vec<_> = theirs.difference(&ours).collect();
+        assert!(only_window.is_empty() && only_server.is_empty(), "{direction}: only the window names {only_window:?}, only the server {only_server:?}");
+    }
 }
 
 fn lines(samples: &str) -> impl Iterator<Item = Value> {
@@ -357,12 +384,21 @@ fn what_was_saved_before_main_still_reads_with_mains_defaults() {
     let saved: super::Preferences = serde_json::from_value(json!({ "autoTag": true, "shortcuts": { "search": "Mod+j" } })).expect("settings");
     assert_eq!((saved.session_layout, saved.keep_checkpoints), (None, None));
 
-    // the defaults are those main's server writes
-    let source = [include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/settings.ts")), protocol_ts()].concat();
+    // the defaults are those the server starts with
+    let source = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../server/src/settings/preferences.rs"));
+    let source = source.split_once("pub fn default_preferences(").expect("the server's defaults").1.split_once("\n}").expect("their end").0;
     let Value::Object(defaults) = serde_json::to_value(super::Preferences::added_by_main()).expect("written") else { panic!("an object") };
     assert_eq!(defaults.len(), 12);
     for (key, value) in defaults {
-        let written = value.as_str().map_or_else(|| value.to_string(), |word| format!("'{word}'"));
-        assert!(source.contains(&format!("{key}: {written}")), "{key}: {written}");
+        // `gitSuggest: true` is `git_suggest: Some(true)` there
+        let field: String = key.chars().flat_map(|c| if c.is_ascii_uppercase() { vec!['_', c.to_ascii_lowercase()] } else { vec![c] }).collect();
+        let written = source.lines().map(str::trim).find_map(|line| line.strip_prefix(&format!("{field}: "))).unwrap_or_else(|| panic!("{field} has no default"));
+        // the server's ways of writing that value: `OrEmpty(None)` is its empty word, `Num(0.0)` its number
+        let as_said = match &value {
+            Value::String(word) if word.is_empty() => vec!["String::new()".to_owned(), "OrEmpty(None)".to_owned()],
+            Value::String(word) => vec![format!("::{}{}", word[..1].to_ascii_uppercase(), &word[1..])],
+            other => vec![format!("({other})"), format!("Num({other}.0)")],
+        };
+        assert!(as_said.iter().any(|way| written.contains(way)), "{key}: {written} is not {value}");
     }
 }
