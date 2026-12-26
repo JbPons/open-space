@@ -177,6 +177,7 @@ impl Place for Server {
             let mut said = watch.said();
             (std::mem::take(&mut said.asks), said.broken)
         };
+        let refused = app.server.refused;
         for ask in asks {
             match ask {
                 Ask::Notify { title, body, session_id } => notify::show(app, &title, &body, &session_id, tx),
@@ -195,8 +196,7 @@ impl Place for Server {
             }
             app.server.told = told;
         }
-        let refused = app.server.refused;
-        std::mem::replace(&mut app.server.broken, broken) != broken || refused
+        std::mem::replace(&mut app.server.broken, broken) != broken || app.server.refused != refused
     }
 }
 
@@ -1073,6 +1073,11 @@ mod tests {
         window.frame();
         let names = window.names("dialog");
         assert!(names.iter().any(|name| name.contains("saved keys") || name.contains("clés enregistrées")), "{names:?}");
+        // shown, it changes nothing more: a window that said so at each frame would never rest
+        let changed = Arc::new(AtomicBool::new(true));
+        let said = changed.clone();
+        window.rt.update(move |app, tx| said.store(Server::poll(app, 0.0, tx), Ordering::SeqCst));
+        assert!(!changed.load(Ordering::SeqCst));
         window.key(rune::Key::Enter, false);
         assert!(window.names("dialog").is_empty());
     }
