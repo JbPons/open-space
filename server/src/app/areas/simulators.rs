@@ -709,7 +709,6 @@ impl Area for Simulator {
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
-    use std::time::Duration;
 
     use futures_util::FutureExt;
     use futures_util::future::{LocalBoxFuture, ready};
@@ -723,9 +722,7 @@ mod tests {
     use crate::app::areas::terminal::tests::{Screen, on_a_session, screen};
     use crate::app::areas::{Area, Asker};
     use crate::app::hub::Page;
-    use crate::base::environment::Environment;
     use crate::i18n::st;
-    use crate::keys::app_port::AppPort;
     use crate::simulators::apps::{Start, Started};
     use crate::simulators::host::{Gone, Host};
     use crate::simulators::{Ran, Run};
@@ -739,7 +736,10 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn under_the_app_the_devices_are_shown_by_the_node_of_this_computer() {
+        use crate::base::environment::Environment;
+        use crate::keys::app_port::AppPort;
         use std::os::unix::fs::PermissionsExt;
+        use std::time::Duration;
         let folder = tempfile::tempdir().unwrap();
         let node = folder.path().join("node");
         // `node --version` for the one who looks for it, then the host script, which says where it listens
