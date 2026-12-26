@@ -739,6 +739,22 @@ mod tests {
     /// A stand-in for the system's keys: enough to see that what is written is not what was given.
     const CIPHER: Cipher = Cipher { seal: |clear| Some(reverse(clear.as_bytes())), open: |sealed| String::from_utf8(reverse(sealed)).ok(), storage: || Some("keychain") };
 
+    /// The made up agent. Windows runs no script by the node its first line names: there, a folder laid out as npm lays
+    /// out Claude Code, whose `claude.cmd` the server runs with node (`contract/stand-in.ts`).
+    fn fake_claude(folder: &Folder) -> PathBuf {
+        let script = REPOSITORY.join("scripts/bench/fake-claude.ts");
+        if !cfg!(windows) {
+            return script;
+        }
+        let npm = folder.0.join("npm");
+        let package = npm.join("node_modules/@anthropic-ai/claude-code");
+        std::fs::create_dir_all(&package).unwrap();
+        let address = format!("file:///{}", script.to_string_lossy().replace('\\', "/"));
+        std::fs::write(package.join("cli.js"), format!("import({});\n", serde_json::Value::from(address))).unwrap();
+        std::fs::write(npm.join("claude.cmd"), "@node \"%~dp0\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n").unwrap();
+        npm.join("claude.cmd")
+    }
+
     /// The variables of a server that reads nothing of the person who runs the tests.
     fn variables(folder: &Folder, port: u16) -> HashMap<&'static str, OsString> {
         let path = std::env::join_paths([NODE.parent().unwrap(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
@@ -753,7 +769,7 @@ mod tests {
             ("OFFICE_MODS_PORT", free_port().to_string().into()),
             ("OFFICE_DIR", folder.0.join("office").into()),
             ("OFFICE_ROOTS", folder.0.join("root").into()),
-            ("CLAUDE_BIN", REPOSITORY.join("scripts/bench/fake-claude.ts").into()),
+            ("CLAUDE_BIN", fake_claude(folder).into()),
             // no page is built for a test
             ("OFFICE_DIST", REPOSITORY.join("public").into()),
         ])

@@ -10,7 +10,7 @@
 // All but `picture` install Atrium and write in %APPDATA%: they only run on a GitHub runner with no Atrium there.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,6 +196,16 @@ async function picture() {
   }
 }
 
+/** The folder of the published app, made up: its files are in one JSON, each in base64 (old_data/fixtures/write.cjs). */
+export function lay(userData: string) {
+  const kept = path.join(ROOT, 'native', 'app', 'src', 'desktop', 'old_data', 'fixtures', 'electron-user-data.json');
+  for (const [file, bytes] of Object.entries(JSON.parse(readFileSync(kept, 'utf8')) as Record<string, string>)) {
+    const to = path.join(userData, file);
+    mkdirSync(path.dirname(to), { recursive: true });
+    writeFileSync(to, Buffer.from(bytes, 'base64'));
+  }
+}
+
 async function old() {
   if (existsSync(userDataFolder())) throw new Error(`${userDataFolder()} is there already: this step never writes over an Atrium in use`);
   const folder = path.join(DATA, 'published');
@@ -205,7 +215,7 @@ async function old() {
   run('gh', ['release', 'download', '--repo', REPOSITORY, '--pattern', 'Atrium-Setup-*-x64.exe', '--dir', folder], 5);
   run(installer(folder), ['/S'], 5);
   const app = installFolder();
-  cpSync(path.join(ROOT, 'native', 'app', 'src', 'desktop', 'old_data', 'fixtures', 'userData'), userDataFolder(), { recursive: true });
+  lay(userDataFolder());
   await start(app, 'published');
   // the folder this step filled is the one the published app uses
   await until('the published app using its folder', 60, () => inUse(userDataFolder(), newFolder()));

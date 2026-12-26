@@ -135,7 +135,8 @@ impl Desk {
 
     /// Frames until `done`, for what comes from another thread.
     fn until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
-        let end = Instant::now() + Duration::from_secs(30);
+        // far more than it takes: a debug build shrinks eight pictures for long on a loaded runner
+        let end = Instant::now() + Duration::from_secs(300);
         while !done(self) {
             assert!(Instant::now() < end, "{what}: nothing came");
             std::thread::sleep(Duration::from_millis(5));

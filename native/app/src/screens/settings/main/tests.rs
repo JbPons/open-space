@@ -339,6 +339,12 @@ fn do_on(desk: &mut Desk, row: &str) -> Option<Value> {
         return Some(value.clone());
     }
     match row {
+        // Windows only: the server says which terminals the computer has
+        "terminal" => {
+            desk.hears(&json!({ "t": "terminals", "choices": [{ "id": "cmd", "name": "Command Prompt" }, { "id": "powershell", "name": "PowerShell" }] }));
+            desk.pick(row, "powershell");
+            Some(json!("powershell"))
+        }
         "maxLive" => {
             desk.click("maxLive-field");
             desk.key(Key::Up, Mods::default());
@@ -799,7 +805,9 @@ fn a_wrong_prefix_or_folder_of_the_worktrees_is_said_and_not_sent() {
         desk.key(Key::End, Mods::default());
         desk.key(Key::Text(wrong.into()), Mods::default());
         assert_eq!(desk.changes(), Vec::<Value>::new(), "{wrong}");
-        assert!(desk.heard().contains(&format!("{title}: {why}")), "{wrong}: the reason is not said");
+        // as the tree writes it: the Windows words hold backslashes, which JSON doubles
+        let said = json!(format!("{title}: {why}")).to_string();
+        assert!(desk.heard().contains(said.trim_matches('"')), "{wrong}: the reason is not said");
         desk.close();
         assert_eq!(desk.toasts(), [format!("{title}: {why}")]);
     }
