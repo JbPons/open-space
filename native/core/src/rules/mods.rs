@@ -121,19 +121,3 @@ mod tests {
         assert_eq!(tool_of_mod(&ModService::Other("x".into())), None);
     }
 }
-
-// The server reads a manifest and the catalogue, and serves a mod's page: these are its rules, tested where it is.
-// not carried: names a mod by a folder name that cannot leave the mods folder
-// because: the server names a mod's folder
-// not carried: reads a manifest half written, or wrong, as a mod that still shows
-// because: the server reads mod.json and tells the window a whole mod
-// not carried: refreshes only at the paces the settings offer, and asks only for variables with a usable name
-// because: the server reads mod.json
-// not carried: takes the folder of a new mod from the first words asked, free among the others
-// because: the server makes a mod's folder
-// not carried: keeps the mod address on the Mac
-// because: the window loads the address the server gives, on this computer
-// not carried: moves it to the phone mods port through Tailscale
-// because: a linked phone keeps the page
-// not carried: takes as a logo a shipped one or a PNG of the mod’s folder
-// because: the server reads mod.json and gives the window a logo's name or a picture

@@ -294,7 +294,4 @@ mod tests {
         assert_eq!((pieces.len(), pieces.concat()), (2, long));
         assert!(pieces.iter().all(|piece| piece.encode_utf16().count() <= MAX_SIMULATOR_TEXT));
     }
-
-    // not carried: says what a phone’s keyboard changed in its field
-    // because: that field is for a phone's own keyboard, and the window runs where there is one
 }

@@ -234,6 +234,4 @@ mod tests {
         assert_eq!(parse(&proxy).expect("an account").budget, 30.0);
         assert!(is_local(&ApiProvider::Custom, proxy.url) && !is_free(&ApiProvider::Custom));
     }
-    // not carried: gives Claude Code the endpoint, the key and the model behind each alias
-    // because: only the server starts Claude Code
 }

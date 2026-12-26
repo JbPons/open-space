@@ -622,19 +622,6 @@ mod tests {
         assert_eq!(one(json!({ "lead": { "name": "Nora", "model": "a b" } })), Some(E::Model));
     }
 
-    // not carried: runs in a folder of the allowed roots, its own or the trigger's
-    // because: drives the server's Triggers, not a rule of shared/
-    // not carried: goes when a save has none, comes back with the version restored, and survives a reload
-    // because: drives the server's Triggers, not a rule of shared/
-    // not carried: stops a run that waited for a place when the script changed meanwhile
-    // because: drives the server's runRefusal, not a rule of shared/
-    // not carried: reads a script that was running when Atrium stopped as failed
-    // because: drives the server's Triggers, not a rule of shared/
-    // not carried: load and save back equal (triggers)
-    // because: reads and writes the server's triggers.json
-    // not carried: load and save back equal (pipelines)
-    // because: reads and writes the server's teams.json
-
     #[test]
     fn follows_who_comes_after_whom() {
         let team = read(json!([agent("dev", "Dev", json!({})), agent("qa", "QA", json!({ "after": ["dev"] })), agent("ship", "Ship", json!({ "after": ["qa"] }))]));

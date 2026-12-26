@@ -722,11 +722,4 @@ fn a_burst_of_distinct_sessions_costs_no_more_together_than_one_by_one() {
     assert!(together < apart * 3 + Duration::from_millis(100), "together {together:?}, one by one {apart:?}");
 }
 
-// not carried: a batch inside a batch tells only at the end of the outer one
-// because: there are no nested batches: the window hears what waits in one loop, then applies it once
-// not carried: a subscriber gone during the batch is not told
-// because: nothing subscribes: the places are fixed when the program is built
-// not carried: a batch that throws still tells the changes made before
-// because: hearing a message cannot fail; one that does not parse never reaches the state
-
 // The cases of sessions.test.ts about windows, pages and clicks are carried by state/desk; this one is the list's:

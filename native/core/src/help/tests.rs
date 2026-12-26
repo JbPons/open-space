@@ -364,27 +364,6 @@ fn a_diagram_once_closed() {
     assert!(!markdown::is_diagram("js", "```js\nx\n```"));
 }
 
-// The page's diagrams and colours are made by libraries of the page (mermaid, CodeMirror); the window draws both
-// with its toolkit.
-// not carried: a diagram: nothing for a wrong one, colors left to the page for a right one
-// because: the window's toolkit draws diagrams, no SVG is made here
-// not carried: a diagram: a node its text paints light keeps a dark label in every theme
-// because: the window's toolkit draws diagrams, no SVG is made here
-// not carried: a diagram: a table keeps light text on its own card, a timeline has round cards
-// because: the window's toolkit draws diagrams, no SVG is made here
-// not carried: a diagram cannot loosen its settings, link, load or run anything
-// because: the window's toolkit draws diagrams without a browser: there is nothing to link, load or run
-// not carried: wraps the tokens of a known language in the editor classes
-// because: the window colours code with its toolkit's highlighter, no HTML
-// not carried: escapes the code, inside and outside the tokens
-// because: no HTML is written
-// not carried: keeps the line breaks of the block
-// because: the window colours code with its toolkit's highlighter
-// not carried: colours the lines of a file by its name, one HTML line per line
-// because: the window colours code with its toolkit's highlighter
-// not carried: leaves a block in a language it does not know as it is
-// because: the window colours code with its toolkit's highlighter
-
 /// are those in a shell language, whatever its case
 #[test]
 fn shell_languages() {

@@ -2,9 +2,6 @@
 //! between the versions of its last answer (`RewindDialog.tsx`, `TurnButtons`), and the place it is left at, found again
 //! when it is shown again (`src/state/thread-place.ts`, `ThreadScroller.tsx`).
 
-// not carried: the entry at the top of a thread is the last that starts there or above, else the first
-// because: the list of Rune gives the row at its top itself (`Tx::read_anchors`)
-
 use atrium_core::protocol::{AnswerVersions, ClientMessage};
 use atrium_core::rules::machines::machine_of;
 use atrium_core::state::list::labels::is_running;

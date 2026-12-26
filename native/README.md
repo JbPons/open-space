@@ -8,7 +8,6 @@ Atrium's interface for a computer, drawn with [Rune](https://github.com/anomalyc
 | `app` | the window: `screens/<screen>`, `desktop/<subject>` (the side of the system), `theme`, `kit`, `icons`, `sound`, `keys`, `access` |
 | `tools/serve.ts` | a throwaway server with made up data, two pipelines, a demo mod and changed files in its first conversation |
 | `tools/pictures.ts` | pictures of the page and of the window side by side |
-| `tools/tests-carried.ts` | the titles of the page's tests that no Rust test bears |
 | `tools/convert-words.ts` | writes `core/src/words` from `src/i18n`, the only source of the words: run it after a change there, the tests fail until then |
 
 It has every screen of the page: [parity.md](../docs/native/parity.md) lists them one by one, with what differs and why. A line at the top says when the server is not there. Tried on macOS; the mod also on Linux in a container, and built but never run on Windows ([mods](../docs/native/mods.md)).
@@ -143,7 +142,7 @@ A piece is a folder of `core/src/state/`: a struct with `hear(&Message, &mut Eff
 - What a click does is a function of the piece that takes `Effects`; fields stay private.
 - Pure Rust: no interface library, no clock and no disk read inside, they are given. Lengths and cuts count UTF-16 units, as JavaScript does.
 - `protocol` holds every message of `shared/protocol.ts`, typed, a file for each domain. It grows: a message or a field is added, one that is read is not renamed. A message the TypeScript gains fails `cargo test` until it is here (or ignored with its reason) and has a sample in `protocol/samples` (`client.jsonl` is also checked against the server, `tools/protocol-samples.test.ts`). What may hold a key is a `Secret`, which prints nothing.
-- A logic taken from the page brings the cases of its TypeScript test, each with the title in the doc comment of the Rust test, and `node native/tools/tests-carried.ts <file.test.ts> ...` names the missing ones. A case that cannot apply is excused in the Rust with `// not carried: <title>` then `// because: <why>`.
+- A logic taken from the page brings the cases of its TypeScript test, each with its title in the doc comment of the Rust test.
 
 What is open (windows, project, view, mods, floating browser), what was seen and the drafts are written there as they change, under the page's keys, on a thread of their own ([memory.rs](app/src/memory.rs)). A build run from its sources writes them only when `ATRIUM_DATA` names a folder.
 

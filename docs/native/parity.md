@@ -243,30 +243,3 @@ What still differs:
 | A result card shows an HTML page as its icon, the page draws it live | the window has no web view inside the thread; it opens in the viewer |
 | "Automatic updates" is in the window's About and not in a browser's | only the app updates itself |
 | The messages of a thread follow the text size, the page's stay at 14 px | the page's own style sheet wins over its setting, which says "in the thread and the message field" |
-
-## Tests only the page has
-
-`node native/tools/tests-carried.ts` over `src/state`, `src/lib` and `src/command` finds every case in a Rust test but these, which are the page's alone:
-
-| Case | Why the window has none |
-| --- | --- |
-| wraps the tokens of a known language in the editor classes | the window colours code with its toolkit's highlighter, no HTML |
-| escapes the code, inside and outside the tokens | no HTML is written |
-| keeps the line breaks of the block | the window colours code with its toolkit's highlighter |
-| colours the lines of a file by its name, one HTML line per line | the window colours code with its toolkit's highlighter |
-| leaves a block in a language it does not know as it is | the window colours code with its toolkit's highlighter |
-| a diagram: nothing for a wrong one, colors left to the page for a right one | the window's toolkit draws diagrams, no SVG is made here |
-| a diagram: a node its text paints light keeps a dark label in every theme | the window's toolkit draws diagrams, no SVG is made here |
-| a diagram: a table keeps light text on its own card, a timeline has round cards | the window's toolkit draws diagrams, no SVG is made here |
-| a diagram cannot loosen its settings, link, load or run anything | the window's toolkit draws diagrams without a browser: there is nothing to link, load or run |
-| subscribes again for the computer’s key when the one the browser holds is for keys made before | a browser’s push subscription, only the page takes one |
-| hands the server the subscription it holds for the computer’s key as it is | a browser’s push subscription, only the page takes one |
-| follows the visual viewport, so the page grows back when the keyboard closes | a phone browser’s viewport, only the page runs there |
-| does not shrink the page when the user pinch-zooms | a phone browser’s viewport, only the page runs there |
-| falls back on the window when the browser has no visual viewport | a phone browser’s viewport, only the page runs there |
-| moves the page to the view the browser panned and scrolled down to, both at once | a phone browser’s viewport, only the page runs there |
-| leaves a page that scrolls on its own, or a pinch-zoomed view, where they are | a phone browser’s viewport, only the page runs there |
-| sees the keyboard when the visual viewport is much shorter than the window | a phone browser’s viewport, only the page runs there |
-| a batch inside a batch tells only at the end of the outer one | there are no nested batches: the window hears what waits in one loop, then applies it once |
-| a subscriber gone during the batch is not told | nothing subscribes: the places are fixed when the program is built |
-| a batch that throws still tells the changes made before | hearing a message cannot fail; one that does not parse never reaches the state |

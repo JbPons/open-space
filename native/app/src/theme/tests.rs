@@ -426,9 +426,6 @@ fn the_palettes_of_the_phone_are_the_same_colours() {
     }
 }
 
-// not carried: writes rgb with a slash as rgba, and leaves anything else
-// because: a colour is never written as text in the window
-
 /// shows a retouched style, the saved style picked, and the classic one for anything unknown
 #[test]
 fn what_the_user_chose_is_what_is_shown() {
@@ -535,9 +532,6 @@ fn a_tag_dot_goes_towards_the_ink_on_a_light_style() {
 }
 
 // ---- terminal-palette.test.ts
-
-// not carried: reads the colours the canvas and the computed styles write
-// because: there is no canvas and no computed style: the terminal takes the colours of the theme themselves
 
 /// is a translucent token laid over what is behind it
 #[test]
