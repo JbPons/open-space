@@ -251,7 +251,7 @@ Electron: `utilityProcess.fork`, `UtilityProcess` (`postMessage`, `kill`). Atriu
 | Rune | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 | GPUI | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) | **to build** [source](https://doc.rust-lang.org/std/process/struct.Command.html) |
 
-No toolkit part. Built since: the app ships Node, and `native/package/port.mjs` gives the server its channel to the app (the messages of [app-port.ts](../../server/app-port.ts)).
+No toolkit part. Built since: the app starts `atrium-server` beside it and they speak one message a line ([app_port.rs](../../server/src/keys/app_port.rs), `native/app/src/desktop/server.rs`).
 
 ### 20. Links open in the browser
 
@@ -315,7 +315,7 @@ Electron: `ipcMain.handle`, `ipcRenderer.invoke`, `contextBridge`, preload. Atri
 
 ## Moving the sealed keys
 
-`server/vault.ts` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
+`server/src/keys/vault.rs` keeps each value as base64 of what `safeStorage` returned. Electron uses Chromium's format, so a
 native app can open it, but it has to do what Chromium does: `native/app/src/desktop/keys.rs`. Every name below is
 the one of `package.json` (`open-space`), which Electron took over the product's (`Atrium`).
 

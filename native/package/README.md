@@ -14,8 +14,6 @@ After `--`: `--mac`, `--win`, `--linux`, `--x64`, `--arm64` (not for `app:publis
 
 `npm ci` first, and Rust with the target built for (`rustup target add x86_64-apple-darwin`). macOS is built on macOS, Linux on Linux (with the headers of [the window](../README.md#build-and-test)). Windows is built on Windows, or elsewhere with [cargo-xwin](https://github.com/rust-cross/cargo-xwin), which downloads Microsoft's libraries under Microsoft's licence.
 
-The build downloads Node from nodejs.org and uses it only when its sum is the one written in the script: a new Node version is its number and six sums there.
-
 ## Signing
 
 | | Variables |
@@ -29,26 +27,13 @@ A variable that is missing is named before anything is built. A publication that
 
 ## What is inside
 
-Beside the program (`Contents/Resources` on macOS, `resources` elsewhere): Node, `port.mjs`, `app/` (the server's bundle, the page for phones, codex-acp, node-pty, the dictation's engine: `sherpa-onnx-node` and the one of the package's system and chip; on macOS `serve-sim` and `ws` for the iOS simulators) and `licenses/`. Everything native is a plain file, none is in an archive, and on macOS each is signed. The dictation's model is never in a package: the user installs it from the app. Node needs macOS 13.5: `latest-mac.yml` says so, and an older Mac keeps the app it has.
+Beside the program (`Contents/Resources` on macOS, `resources` elsewhere): the server (`atrium-server`, built from `server/` for the package's system and chip) with what it looks for beside itself, laid as in the archive of the server alone ([`layBeside`](../../scripts/server.ts)): the page for phones (`dist/`), the adapter of Codex, the dictation's host and its engine (`sherpa-onnx-node` and the one of the system and chip), on a Mac with Apple Silicon the simulators' host with `serve-sim` and `ws`, and the licences. Everything native is a plain file, none is in an archive, and on macOS each is signed; before the app opens a saved key for the server, it checks that what runs is the signed one. The dictation's model is never in a package: the user installs it from the app. The app needs macOS 13.5: `latest-mac.yml` says so, and an older Mac keeps the app it has.
 
-`port.mjs` also runs the process of the iOS simulators for the server, with the same Node, when the server asks: `app/server/simulator-host.js`, one for the sharp picture and one for the light one, stopped with the server. It gets no key of the environment, and what it prints goes to `server.log`.
-
-The process of the dictation, `app/server/dictation-host.js`, is run the same way, one at a time, with the model the server names. It gets no key either, only what it prints on stderr goes to `server.log`, and its address is written nowhere.
+No Node is shipped. The server runs the hosts of the simulators and of the dictation, and the adapter of Codex, with the computer's own, and says so where there is none ([what still needs it](../../docs/guide/server.md#what-still-needs-nodejs)).
 
 ## Sizes
 
-Version 2.7.1, 24 December 2026. Most of it is Node (about 115 MB unpacked).
-
-| Package | Size |
-| --- | --- |
-| macOS, Apple Silicon: zip, dmg | about 74 MB, 75 MB (200 MB once installed) |
-| macOS, Intel: zip, dmg | about 78 MB, 78 MB |
-| Windows x64: installer | 50 MB |
-| Linux arm64: AppImage, deb | 78 MB, 61 MB (about 210 MB once installed) |
-
-The table is from before the simulators and the dictation engine. Version 2.14.3, 25 December 2026, they add about 12 MB to the macOS Apple Silicon zip (40 MB once installed, 36 MB of it the engine) about 9 MB to the Windows installer (24 MB once installed, the engine alone), and about 14 MB to the Linux arm64 packages (41 MB once installed).
-
-The Electron releases were about 134 to 142 MB on macOS and 129 MB on Windows. Linux x64 is built by CI.
+Measured in [native-measures.md](../../docs/native-measures.md).
 
 ## The packager
 

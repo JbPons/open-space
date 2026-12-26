@@ -55,10 +55,11 @@ ATRIUM_PAIR='<the pair link>' native/headless.sh --shot window.png --tree tree.j
 | `--script <file.json>` | clicks and keys played before the picture, in Rune's script format |
 | `--part <name>` | one piece alone: `graph` (the pipelines, [what was tried](../docs/native/graph.md)), `terminal` (a shell of the first session, [notes](../docs/native/terminal.md)), `picture` (a session's browser, [how it works](../docs/native/picture.md)) or `diff` ([written](../docs/native/diff.md)) |
 
-Without `ATRIUM_PAIR`, the packaged app joins the Atrium already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts today's server with the Node it ships and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs) says which files it expects beside the program). `package/port.mjs` gives that server its channel to the app. To try this from the repository on a throwaway folder, name the server instead (it gets no key vault, so nothing is asked of the system):
+Without `ATRIUM_PAIR`, the packaged app joins the Atrium already on the port (if that one stops within 15 s, as one still closing does, the app starts its own), or starts the `atrium-server` laid beside it and stops it when it quits ([desktop/server.rs](app/src/desktop/server.rs)). To try this from the repository on a throwaway folder, name a server program instead (it gets no key vault, so nothing is asked of the system):
 
 ```sh
-ATRIUM_SERVER=server/index.ts OFFICE_DIR=/tmp/atrium-try PORT=5050 native/headless.sh --shot window.png
+cargo build --manifest-path server/Cargo.toml
+ATRIUM_SERVER=server/target/debug/atrium-server OFFICE_DIR=/tmp/atrium-try PORT=5050 native/headless.sh --shot window.png
 ```
 
 To compare with the page, one command starts its own throwaway server, takes the page in a headless Chrome and the window without one, and writes both side by side, at 1440 and 900 px wide, in French and English (macOS):
