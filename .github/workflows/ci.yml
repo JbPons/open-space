@@ -36,6 +36,14 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
       - run: npm run build
+      # npm test leaves contract/ out on Windows (scripts/server.ts): run here, on the program its Rust tests built
+      - name: Contract tests (Windows)
+        if: runner.os == 'Windows'
+        run: node --test "contract/**/*.test.ts"
+        env:
+          ATRIUM_SERVER_CMD: ${{ github.workspace }}\server\target\debug\atrium-server.exe
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   # the app's installers, made as a release makes them but not signed: native/package/README.md. The Mac's are in mac.yml
   package:
@@ -63,7 +71,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock') }}
+            server/target
+          key: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/Cargo.lock', 'server/Cargo.lock') }}
           restore-keys: package-1.100.1-${{ runner.os }}-${{ runner.arch }}-
       - run: npm run app
       # Windows: the installer just made goes silently over the last published Atrium, with made up data. One command

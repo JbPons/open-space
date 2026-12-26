@@ -132,9 +132,11 @@ Requires **at least one coding agent, installed and signed in**: [Claude Code](h
 
 **Linux**: no package is published yet, so you [build it](#build-the-app): it makes a `.deb` and an AppImage. It does not update itself.
 
+**Server alone** (Linux, or a Mac without the app; no Node to install): the `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` of the [latest release](https://github.com/Fantomiald/open-space/releases/latest). Unpack it, run `./atrium-server`, and open the link it prints. [The server alone](docs/guide/server.md) covers the service, updates, going back, and moving an install made with npm. Codex, a session's browser, dictation and your own scripts that call `node` [run on your own Node](docs/guide/server.md#what-still-needs-nodejs). The Mac archive isn't signed: downloaded with a browser, allow it once in System Settings > Privacy & Security.
+
 Closing the window keeps sessions running (on Windows and Linux, Atrium stays in the tray). Quitting the app stops them, and they resume at the next launch.
 
-The app has its own server and its own Node. If an Atrium already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
+The app carries its own server, and no Node.js: what needs it, Codex, a session's browser, the iOS simulator and dictation, [uses the one of your computer](docs/guide/server.md#what-still-needs-nodejs). If an Atrium already runs on the port (`npm start`), the window joins it and leaves it running when you quit.
 
 ### What differs between systems
 
@@ -152,7 +154,7 @@ The app has its own server and its own Node. If an Atrium already runs on the po
 
 ### Run from source
 
-The server and the web page, in your browser. Requires Node.js 22.18 or later, and Git.
+Requires Node.js 22.18 or later, Git, and Rust 1.91 or later ([rustup](https://rustup.rs)) to build the server. Node only builds the page and runs these commands: the server does not use it.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -161,15 +163,15 @@ npm ci --ignore-scripts
 npm start
 ```
 
-The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" link. The interface comes in English and French. On Linux, use `npm ci` without `--ignore-scripts`, or the built-in terminal does not work (it is compiled at install).
+The server opens **http://127.0.0.1:4848** with a one-time "Allow a browser" link. The interface comes in English and French.
 
 ### Build the app
 
-Requires, on top of the above, a recent stable [Rust](https://rustup.rs) (tried with 1.100). Each system builds its own app.
+Each system builds its own app.
 
 - **macOS**: the Xcode command line tools (`xcode-select --install`).
 - **Windows**: the Visual Studio C++ build tools.
-- **Linux** (Debian, Ubuntu): `sudo apt-get install -y build-essential python3 curl libgtk-3-dev libwebkit2gtk-4.1-dev`
+- **Linux** (Debian, Ubuntu): `sudo apt-get install -y build-essential curl libgtk-3-dev libwebkit2gtk-4.1-dev`
 
 In the cloned folder:
 
@@ -188,7 +190,7 @@ The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad
 
 ## Good to know
 
-- The [user guide](docs/guide/README.md) covers sessions, another computer, automations, Telegram, secrets, the MCP server and mods.
+- The [user guide](docs/guide/README.md) covers sessions, the server alone, another computer, automations, Telegram, secrets, the MCP server and mods.
 - Contributing: the server is in `server/`, the web page (phones and browsers) in `src/`, the window in `native/` ([how a screen is written](native/README.md#how-a-screen-is-written)). A change seen on both sides is written twice, in `src/` and `native/`, and its words come from `src/i18n` (then `node native/tools/convert-words.ts`).
 - A few helpers need Claude Code: automatic tags and titles, and the agent behind a Telegram bot. Without it they stay off, and the rest works.
 - Atrium drives Claude Code through `claude -p` in stream-json mode, partly undocumented, and the others over ACP. A newer version of an agent may break a feature: [issues](https://github.com/Fantomiald/open-space/issues) are the place to report it.
@@ -215,16 +217,16 @@ The packages are in `release/native/`: a `.dmg` and a `.zip` on macOS (signed ad
 | Command | |
 |---|---|
 | `npm run dev` | server + Vite with hot reload (http://localhost:5174) |
-| `npm run check` | types, and clippy on `native/` |
-| `npm run lint` | [Biome](https://biomejs.dev), and `cargo fmt` and clippy |
-| `npm test` | tests (`node:test` and `cargo test`) |
+| `npm run check` | types, and Clippy on the Rust server ([`server/`](server/README.md)) and on `native/` |
+| `npm run lint` | [Biome](https://biomejs.dev), rustfmt and Clippy |
+| `npm test` | tests (`node:test`, `cargo test`, `contract/`). Without [Rust](https://rustup.rs) these three say so and check the rest |
 | `npm run speed` | the speed of the checkout against its base, as measured on every pull request ([how to read it](docs/DESIGN.md#9-vérifier), in French) |
 | `npm run app:dev` | the native app from the repo, a debug build |
-| `npm run app` | the app of this computer, packed in `release/native/` |
+| `npm run app` | the app of this computer, packed in `release/native/`. The `app` commands build the server and the window, so they need [Rust](https://rustup.rs) |
 | `npm run app:win` | a Windows installer (`app:win:arm64` for ARM64), outside Windows with [cargo-xwin](https://github.com/rust-cross/cargo-xwin) |
-| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release |
+| `npm run app:publish` | signed, notarized, uploaded to a draft GitHub release. From a Mac it builds for both Mac processors and Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin`; cargo-xwin also needs `brew install llvm` and `rustup component add llvm-tools`) |
 
-Without Rust, `check`, `lint` and `test` say so and skip `native/`. How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
+Without Rust, `check`, `lint` and `test` say so and skip the Rust parts. How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Rules for changing the code: [CLAUDE.md](CLAUDE.md).
 
 </details>
 

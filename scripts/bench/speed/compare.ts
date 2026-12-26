@@ -72,12 +72,6 @@ export interface Tools {
   measure(here: Throwaway, folder: string): Promise<Record<string, number>>;
 }
 
-/** The script of `folder` that builds what its app ships: a commit compared with may still call it app:build. */
-export function serverBuild(folder: string): string {
-  const { scripts } = JSON.parse(readFileSync(path.join(folder, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
-  return scripts?.['server:build'] ? 'server:build' : 'app:build';
-}
-
 const quiet = (folder: string): SpawnOptions => ({ cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] });
 
 export const TOOLS: Tools = {
@@ -88,8 +82,9 @@ export const TOOLS: Tools = {
   async build(here, folder) {
     // dist/ is what the server serves, out/ what the app ships
     await finished(here.run(process.execPath, [path.join(folder, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], quiet(folder)), 'vite build');
-    const script = serverBuild(folder);
-    await finished(here.run('npm', ['run', script], quiet(folder)), `npm run ${script}`);
+    await finished(here.run('npm', ['run', 'app:build'], quiet(folder)), 'npm run app:build');
+    // a server in Rust is a program the app ships: built, so that it is measured and weighed. An older base has none
+    if (existsSync(path.join(folder, 'server/Cargo.toml'))) await finished(here.run(process.execPath, ['scripts/server.ts', 'app'], quiet(folder)), 'the build of the server');
   },
   async measure(here, folder) {
     // loaded here: it needs the dependencies, which are checked first
@@ -212,7 +207,7 @@ async function prepare(args: string[], project: string) {
   const options = parseOptions(args);
   if (process.platform === 'win32') throw new Error('the speed test runs on macOS and Linux');
   if (!existsSync(path.join(project, 'node_modules'))) throw new Error(`no node_modules in ${project}: run npm ci first`);
-  const { findChrome } = await import('../../../server/browser.ts');
+  const { findChrome } = await import('../find-chrome.ts');
   if (!findChrome(process.env)) throw new Error('no Chrome found: set OFFICE_CHROME to its path');
   return { ...options, base: baseCommit(project, options.base), description: options.description === undefined ? '' : readFileSync(options.description, 'utf8') };
 }

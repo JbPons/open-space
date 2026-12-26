@@ -132,9 +132,11 @@ Prérequis: **au moins un agent de code installé et connecté**: [Claude Code](
 
 **Linux**: aucun paquet n'est encore publié, tu le [compiles](#compiler-lapp): il en sort un `.deb` et une AppImage. Il ne se met pas à jour tout seul.
 
+**Le serveur seul** (Linux, ou un Mac sans l'app; pas de Node à installer): l'archive `atrium-server-<version>-<linux|macos>-<x64|arm64>.tar.gz` de la [dernière version](https://github.com/Fantomiald/open-space/releases/latest). Décompresse-la, lance `./atrium-server` et ouvre le lien qu'il affiche. [Le serveur seul](docs/guide/server.fr.md) détaille le service, les mises à jour, le retour en arrière et le passage d'une installation avec npm. Codex, le navigateur d'une session, la dictée et tes propres scripts qui appellent `node` [tournent sur ton Node](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). L'archive Mac n'est pas signée: téléchargée avec un navigateur, autorise-la une fois dans Réglages Système > Confidentialité et sécurité.
+
 Fermer la fenêtre laisse tourner les sessions (sous Windows et Linux, Atrium reste dans la zone de notification). Quitter l'app les arrête, et elles reprennent au lancement suivant.
 
-L'app a son propre serveur et son propre Node. Si un Atrium tourne déjà sur le port (`npm start`), la fenêtre s'y branche et le laisse tourner quand tu la quittes.
+L'app porte son propre serveur, et pas de Node.js : ce qui en demande, Codex, le navigateur d'une session, le simulateur iOS et la dictée, [utilise celui de ton ordinateur](docs/guide/server.fr.md#ce-qui-demande-encore-nodejs). Si un Atrium tourne déjà sur le port (`npm start`), la fenêtre s'y branche et le laisse tourner quand tu la quittes.
 
 ### Ce qui change d'un système à l'autre
 
@@ -152,7 +154,7 @@ L'app a son propre serveur et son propre Node. Si un Atrium tourne déjà sur le
 
 ### Lancer depuis le code
 
-Le serveur et la page web, dans ton navigateur. Prérequis: Node.js 22.18 ou plus récent, et Git.
+Prérequis: Node.js 22.18 ou plus récent, Git, et Rust 1.91 ou plus récent ([rustup](https://rustup.rs)) pour construire le serveur. Node ne sert qu'à construire la page et à lancer ces commandes: le serveur ne l'utilise pas.
 
 ```bash
 git clone https://github.com/Fantomiald/open-space.git
@@ -161,15 +163,15 @@ npm ci --ignore-scripts
 npm start
 ```
 
-Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigateur », à ouvrir une seule fois. L'interface existe en français et en anglais. Sous Linux, lance `npm ci` sans `--ignore-scripts`, sinon le terminal intégré ne marche pas (il est compilé à l'installation).
+Le serveur ouvre **http://127.0.0.1:4848** avec un lien « Autoriser un navigateur », à ouvrir une seule fois. L'interface existe en français et en anglais.
 
 ### Compiler l'app
 
-Prérequis, en plus de ceux ci-dessus: un [Rust](https://rustup.rs) stable récent (essayé avec 1.100). Chaque système compile sa propre app.
+Chaque système compile sa propre app.
 
 - **macOS**: les outils en ligne de commande de Xcode (`xcode-select --install`).
 - **Windows**: les outils de compilation C++ de Visual Studio.
-- **Linux** (Debian, Ubuntu): `sudo apt-get install -y build-essential python3 curl libgtk-3-dev libwebkit2gtk-4.1-dev`
+- **Linux** (Debian, Ubuntu): `sudo apt-get install -y build-essential curl libgtk-3-dev libwebkit2gtk-4.1-dev`
 
 Dans le dossier cloné:
 
@@ -188,7 +190,7 @@ Les paquets sont dans `release/native/`: un `.dmg` et un `.zip` sur macOS (sign�
 
 ## Bon à savoir
 
-- Le [guide](docs/guide/README.fr.md) détaille les sessions, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
+- Le [guide](docs/guide/README.fr.md) détaille les sessions, le serveur seul, un autre ordinateur, les automates, Telegram, les clés, le serveur MCP et les mods.
 - Pour contribuer: le serveur est dans `server/`, la page web (téléphones et navigateurs) dans `src/`, la fenêtre dans `native/` ([comment un écran s'écrit](native/README.md#how-a-screen-is-written), en anglais). Un changement visible des deux côtés s'écrit deux fois, dans `src/` et `native/`, et ses mots viennent de `src/i18n` (puis `node native/tools/convert-words.ts`).
 - Quelques aides demandent Claude Code: les tags et titres automatiques, et l'agent derrière un bot Telegram. Sans lui elles restent éteintes, et le reste marche.
 - Atrium pilote Claude Code par `claude -p` en stream-json, en partie non documenté, et les autres par ACP. Une version plus récente d'un agent peut casser une fonction: les [issues](https://github.com/Fantomiald/open-space/issues) sont là pour le signaler.
@@ -214,16 +216,16 @@ Les paquets sont dans `release/native/`: un `.dmg` et un `.zip` sur macOS (sign�
 | Commande | |
 |---|---|
 | `npm run dev` | serveur + Vite avec rechargement à chaud (http://localhost:5174) |
-| `npm run check` | types, et clippy sur `native/` |
-| `npm run lint` | [Biome](https://biomejs.dev), et `cargo fmt` et clippy |
-| `npm test` | tests (`node:test` et `cargo test`) |
+| `npm run check` | types, et Clippy sur le serveur Rust ([`server/`](server/README.md), en anglais) et sur `native/` |
+| `npm run lint` | [Biome](https://biomejs.dev), rustfmt et Clippy |
+| `npm test` | tests (`node:test`, `cargo test`, `contract/`). Sans [Rust](https://rustup.rs), ces trois commandes le disent et vérifient le reste |
 | `npm run speed` | la vitesse de la copie face à sa base, comme à chaque pull request ([comment la lire](docs/DESIGN.md#9-vérifier)) |
 | `npm run app:dev` | l'app native depuis le repo, en build de debug |
-| `npm run app` | l'app de cet ordinateur, empaquetée dans `release/native/` |
+| `npm run app` | l'app de cet ordinateur, empaquetée dans `release/native/`. Les commandes `app` compilent le serveur et la fenêtre, donc demandent [Rust](https://rustup.rs) |
 | `npm run app:win` | un installeur Windows (`app:win:arm64` pour ARM64), hors de Windows avec [cargo-xwin](https://github.com/rust-cross/cargo-xwin) |
-| `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon |
+| `npm run app:publish` | signé, notarisé, envoyé sur une release GitHub en brouillon. Depuis un Mac, il compile pour les deux processeurs Mac et pour Windows (`rustup target add x86_64-apple-darwin x86_64-pc-windows-msvc`, `cargo install cargo-xwin` ; cargo-xwin demande aussi `brew install llvm` et `rustup component add llvm-tools`) |
 
-Sans Rust, `check`, `lint` et `test` le disent et sautent `native/`. Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les règles pour toucher au code: [CLAUDE.md](CLAUDE.md).
+Sans Rust, `check`, `lint` et `test` le disent et sautent les parties en Rust. Le fonctionnement interne: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Les règles pour toucher au code: [CLAUDE.md](CLAUDE.md).
 
 </details>
 

@@ -1,4 +1,4 @@
 {
-  "extends": "../server/tsconfig.json",
-  "include": ["tools"]
+  "extends": "../scripts/tsconfig.json",
+  "include": ["tools", "package/**/*.ts"]
 }
