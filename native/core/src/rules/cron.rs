@@ -322,7 +322,7 @@ mod tests {
     /// The next run node gives (shared/cron.ts) for 260 expressions and times, most of them around a change of time.
     #[test]
     fn gives_the_next_run_node_gives() {
-        let cases: Vec<(String, String, f64, Option<f64>)> = serde_json::from_str(include_str!("cron-runs.json")).expect("the cases");
+        let cases: Vec<(String, String, f64, Option<f64>)> = serde_json::from_str(include_str!("../../../../server/shared/src/automation/cron-runs.json")).expect("the cases");
         assert!(cases.len() >= 200, "{}", cases.len());
         let wrong: Vec<String> = cases
             .iter()

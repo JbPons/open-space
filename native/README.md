@@ -75,7 +75,11 @@ The places are in `PLACES` of [tools/pictures.ts](tools/pictures.ts): a screen w
 
 At its first start the app, once packaged, copies `window.json`, `out-windows.json` and the page's `poste:` values from the installed app's folder (`open-space` in the system's folder for app data) into its own (`Atrium`, beside it), then never reads them again. The old folder is only read, so the old app opens it as before. What could not be read is said in one line of `server.log` and tried again at the next start. A build run from its sources does none of this: to try it, give both folders, `ATRIUM_OLD_DATA` and `ATRIUM_DATA` ([old_data.rs](app/src/desktop/old_data.rs)).
 
-The tests read a folder written by Electron, as the app was until the native one, with made up data: `npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
+The tests read a folder written by Electron, as the app was until the native one, with made up data, kept in one file (`app/src/desktop/old_data/fixtures/electron-user-data.json`): `npm install --no-save electron@44.5.1 && node native/app/src/desktop/old_data/fixtures/write.cjs` writes it again.
+
+## The big files
+
+GitHub folds them in a pull request (`.gitattributes`): `core/src/words/{compare,en,fr,words}.rs` are written by `tools/convert-words.ts`, `core/src/help/intl-values.json` by `core/src/help/intl-values.ts` (its header has the command), `core/src/protocol/samples/*.jsonl` are made up messages, and `app/src/desktop/old_data/fixtures/*.json` is the old app's data above.
 
 ## How a screen is written
 
