@@ -1,3 +1,5 @@
+# LF on every system: the tests and the build read files as text, and compare what they read
+* text=auto eol=lf
 # compared byte for byte by contract/samples.test.ts: no CRLF on a Windows checkout
 contract/samples/** text eol=lf
 # made-up samples and recorded outputs, big: a pull request shows them folded (contract/README.md says what they are)
