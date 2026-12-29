@@ -44,6 +44,16 @@ struct Fake {
     peers: Rc<RefCell<Vec<mpsc::UnboundedSender<Message>>>>,
     open: Rc<Cell<usize>>,
     targets: Rc<Cell<u32>>,
+    /// how Page.captureScreenshot goes
+    capture: Rc<Cell<Capture>>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Capture {
+    #[default]
+    Sharp,
+    Refused,
+    Silent,
 }
 
 impl Fake {
@@ -133,6 +143,9 @@ impl Fake {
             }
             "Page.getNavigationHistory" => json!({ "currentIndex": 1, "entries": [{ "id": 10 }, { "id": 11 }, { "id": 12 }] }),
             "Runtime.evaluate" => json!({ "result": { "value": self.focused.0.get() } }),
+            "Page.captureScreenshot" if self.capture.get() == Capture::Silent => return,
+            "Page.captureScreenshot" if self.capture.get() == Capture::Refused => json!({}),
+            "Page.captureScreenshot" => json!({ "data": STANDARD.encode(b"sharp") }),
             _ => json!({}),
         };
         let mut answer = json!({ "id": command["id"], "result": result });
@@ -904,6 +917,81 @@ fn zooms_the_shared_browser_too_and_keeps_the_zoom_across_tabs() {
         opened("T2");
         until(|| rig.fake.count("Emulation.setDeviceMetricsOverride") > asked).await;
         assert_eq!(rig.metrics(), (json!(1745), json!(982), json!(1.1)));
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn shows_a_zoomed_page_in_captures_at_full_resolution() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let mut viewer = rig.browsers.watch("s1").await.unwrap();
+        next(&mut viewer).await;
+        until(|| rig.fake.count("Page.startScreencast") == 1).await;
+        rig.frame(b"one", 1920, 1080);
+        assert_eq!(next(&mut viewer).await, picture_part(b"one"));
+        assert_eq!(rig.fake.count("Page.captureScreenshot"), 0, "Chrome's own picture is sharp without a zoom");
+        rig.zoom("s1", "=", "Equal").await;
+        rig.frame(b"soft", 1745, 982);
+        assert_eq!(next(&mut viewer).await, picture_part(b"sharp"));
+        assert_eq!(rig.fake.last("Page.captureScreenshot"), json!({ "format": "jpeg", "quality": 75, "optimizeForSpeed": true }));
+        until(|| rig.size("s1") == Some((1920.0, 1080.0))).await;
+        // the capture makes Chrome picture the page once more, telling the capture's size as the page's
+        rig.frame(b"echo", 1919, 1080);
+        until(|| rig.fake.count("Page.screencastFrameAck") == 3).await;
+        rig.frame(b"two", 1745, 982);
+        assert_eq!(next(&mut viewer).await, picture_part(b"sharp"));
+        assert_eq!(rig.fake.count("Page.captureScreenshot"), 2);
+        assert_eq!(rig.size("s1"), Some((1920.0, 1080.0)));
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn keeps_picturing_a_zoomed_page_that_is_not_captured() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let mut viewer = rig.browsers.watch("s1").await.unwrap();
+        next(&mut viewer).await;
+        until(|| rig.fake.count("Page.startScreencast") == 1).await;
+        rig.zoom("s1", "=", "Equal").await;
+        rig.fake.capture.set(Capture::Refused);
+        rig.frame(b"refused", 1745, 982);
+        assert_eq!(next(&mut viewer).await, picture_part(b"refused"));
+        rig.fake.capture.set(Capture::Silent);
+        rig.frame(b"silent", 1745, 982);
+        until(|| rig.fake.count("Page.captureScreenshot") == 2).await;
+        // those that come meanwhile wait, and only the newest is taken
+        rig.frame(b"skipped", 1745, 982);
+        rig.frame(b"newest", 1745, 982);
+        until(|| rig.fake.count("Page.screencastFrameAck") == 4).await;
+        assert_eq!(rig.fake.count("Page.captureScreenshot"), 2);
+        rig.fake.capture.set(Capture::Sharp);
+        assert_eq!(next(&mut viewer).await, picture_part(b"silent"), "given up on");
+        assert_eq!(next(&mut viewer).await, picture_part(b"sharp"));
+        assert_eq!(rig.fake.count("Page.captureScreenshot"), 3);
+        rig.browsers.shutdown().await;
+    });
+}
+
+#[test]
+fn shows_no_older_capture_after_the_zoom_is_reset() {
+    run(async {
+        let rig = Rig::new().await;
+        rig.followed("s1").await;
+        let mut viewer = rig.browsers.watch("s1").await.unwrap();
+        next(&mut viewer).await;
+        until(|| rig.fake.count("Page.startScreencast") == 1).await;
+        rig.zoom("s1", "=", "Equal").await;
+        rig.fake.capture.set(Capture::Silent);
+        rig.frame(b"zoomed", 1745, 982);
+        until(|| rig.fake.count("Page.captureScreenshot") == 1).await;
+        rig.zoom("s1", "0", "Digit0").await;
+        rig.frame(b"reset", 1920, 1080);
+        assert_eq!(next(&mut viewer).await, picture_part(b"zoomed"));
+        assert_eq!(next(&mut viewer).await, picture_part(b"reset"));
         rig.browsers.shutdown().await;
     });
 }

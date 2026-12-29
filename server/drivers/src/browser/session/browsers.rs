@@ -37,6 +37,8 @@ pub const IDLE: Duration = Duration::from_secs(10 * 60);
 const MAX_PENDING_BYTES: usize = 2_000_000;
 /// The largest picture asked for, either side: a computer's screen, or a phone's at its scale, whatever the agent resized it to.
 const PICTURE_MAX: u32 = 1920;
+/// How long a capture of a zoomed page is waited for.
+const CAPTURE_WAIT: Duration = Duration::from_secs(2);
 /// The zooms of the zoom shortcuts, one key from one to the next.
 const ZOOMS: [f64; 13] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 /// The address a tab Snowkite opens for itself starts on (an `os-secret auth` sign-in): no view shows it, and its closing does
@@ -110,6 +112,11 @@ struct Shown {
     attached: Option<(String, String)>,
     casting: bool,
     frame: Option<Frame>,
+    /// the picture waiting for the capture under way, with the CDP session it comes from
+    waiting_frame: Option<(String, Frame)>,
+    capturing: bool,
+    /// the width of the last capture asked, in pixels
+    captured_width: f64,
     format: BrowserFormat,
     /// picked with the zoom shortcuts
     zoom: f64,
@@ -504,6 +511,9 @@ impl Browsers {
             attached: None,
             casting: false,
             frame: None,
+            waiting_frame: None,
+            capturing: false,
+            captured_width: 0.0,
             format,
             zoom: 1.0,
             laid_zoom: 1.0,
@@ -732,20 +742,73 @@ impl Browsers {
         }
     }
 
-    fn on_frame(&self, id: &str, view: &View, data: &str, metadata: &Json) {
+    fn on_frame(self: &Rc<Self>, id: &str, view: &Rc<View>, data: &str, metadata: &Json) {
         let Ok(data) = STANDARD.decode(data) else {
             return;
         };
         let desktop = screen_of(&BrowserFormat::Desktop);
         let width = number_or(metadata.get("deviceWidth").unwrap_or(&Value::Null), desktop.width);
         let height = number_or(metadata.get("deviceHeight").unwrap_or(&Value::Null), desktop.height);
+        let Some(session) = view.session() else {
+            return;
+        };
+        let mut shown = view.shown.borrow_mut();
+        // a capture makes Chrome picture the page once more with the capture's size for the page's: taken for it, the clicks
+        // would miss, and the next capture would make another
+        if shown.laid_zoom > 1.0 && (width - shown.captured_width).abs() <= 2.0 {
+            return;
+        }
+        let frame = Frame { data: data.into(), width, height, zoom: shown.laid_zoom };
+        // behind a capture under way every picture waits, so that none comes before an older one
+        if !shown.capturing && frame.zoom <= 1.0 {
+            drop(shown);
+            return self.present(id, view, frame);
+        }
+        shown.waiting_frame = Some((session, frame));
+        if !std::mem::replace(&mut shown.capturing, true) {
+            let (browsers, id, view) = (self.clone(), id.to_owned(), view.clone());
+            spawn_local(async move { browsers.sharpen(&id, &view).await });
+        }
+    }
+
+    /// Chrome's own pictures have the size of the layout, which a zoom makes smaller than the screen: a capture takes their
+    /// place, at the layout's scale factor and with the layout left alone. One at a time, of the newest picture only.
+    async fn sharpen(&self, id: &str, view: &View) {
+        loop {
+            let waiting = view.shown.borrow_mut().waiting_frame.take();
+            let Some((session, mut frame)) = waiting else {
+                break;
+            };
+            if frame.zoom > 1.0 {
+                {
+                    let mut shown = view.shown.borrow_mut();
+                    shown.captured_width = frame.width * f64::from(screen_of(&shown.format).scale) * frame.zoom;
+                }
+                let params = json!({ "format": "jpeg", "quality": 75, "optimizeForSpeed": true });
+                let asked = view.chrome.cdp.send("Page.captureScreenshot", params, Some(&session));
+                // refused or never answered: Chrome's picture is shown as it is
+                if let Ok(Ok(answer)) = tokio::time::timeout(CAPTURE_WAIT, asked).await
+                    && let Some(data) = answer.get("data").and_then(Value::as_str).and_then(|data| STANDARD.decode(data).ok())
+                {
+                    frame.data = data.into();
+                }
+            }
+            // of a tab no longer shown otherwise
+            if view.session() == Some(session) {
+                self.present(id, view, frame);
+            }
+        }
+        view.shown.borrow_mut().capturing = false;
+    }
+
+    fn present(&self, id: &str, view: &View, frame: Frame) {
         let resized = {
             let mut shown = view.shown.borrow_mut();
-            let resized = shown.frame.as_ref().is_none_or(|frame| (frame.width, frame.height) != (width, height));
+            let resized = shown.frame.as_ref().is_none_or(|shown| (shown.width, shown.height) != (frame.width, frame.height));
             for watcher in &shown.watchers {
-                watcher.picture(&data);
+                watcher.picture(&frame.data);
             }
-            shown.frame = Some(Frame { data: data.into(), width, height, zoom: shown.laid_zoom });
+            shown.frame = Some(frame);
             resized
         };
         if resized {
